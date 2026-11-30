@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+use Pafta\Config;
+use Pafta\Controllers\HomeController;
+use Pafta\Controllers\PlaceController;
+use Pafta\Controllers\ZoneController;
+use Pafta\Router;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+// PHP yerleşik sunucusu: var olan statik dosyaları kendisi sunsun.
+if (PHP_SAPI === 'cli-server' && is_file(__DIR__ . parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH))) {
+    return false;
+}
+
+Config::load(dirname(__DIR__));
+
+$router = new Router();
+
+$router->get('/', [HomeController::class, 'index']);
+
+$router->get('/api/v1/zones', [ZoneController::class, 'index']);
+$router->get('/api/v1/zones/{id}', [ZoneController::class, 'show']);
+$router->post('/api/v1/zones', [ZoneController::class, 'store']);
+$router->put('/api/v1/zones/{id}', [ZoneController::class, 'update']);
+$router->delete('/api/v1/zones/{id}', [ZoneController::class, 'destroy']);
+$router->delete('/api/v1/zones', [ZoneController::class, 'destroyMany']);
+
+$router->get('/api/v1/places', [PlaceController::class, 'search']);
+
+$router->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');

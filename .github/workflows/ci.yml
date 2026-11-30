@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: composer validate --strict
+      - run: composer install --no-interaction --no-progress
+      - run: composer lint
+      - run: composer test
+
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: pafta
+        ports: ['3306:3306']
+        options: --health-cmd="healthcheck.sh --connect" --health-interval=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Şema iki kez yüklenebilmeli, örnek veri tetikleyicilerden geçmeli
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot pafta < database/schema.sql
+          mysql -h 127.0.0.1 -uroot -proot pafta < database/schema.sql
+          mysql -h 127.0.0.1 -uroot -proot pafta < database/seed.sql
+          mysql -h 127.0.0.1 -uroot -proot pafta -e "SELECT COUNT(*) FROM zones WHERE centroid_json IS NOT NULL" | grep -q 2

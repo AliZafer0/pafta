@@ -1,0 +1,154 @@
+<div align="center">
+
+<img src="docs/kapak.jpg" alt="Pafta: koordinat çerçeveli harita üzerinde taralı seçili bölge, antet ve alan özeti" width="100%">
+
+# Pafta
+
+**Harita üzerinde bölge çiz, alanını ölç, GeoJSON olarak sakla.**<br>
+Leaflet + Turf.js arayüzü, PHP REST API, MariaDB'de mekânsal sütun.
+
+[![Canlı](https://img.shields.io/badge/canl%C4%B1-demo-d6a756?style=flat-square)](https://pafta.execore.cloud)
+[![CI](https://img.shields.io/github/actions/workflow/status/AliZafer0/pafta/ci.yml?branch=main&style=flat-square&label=testler)](https://github.com/AliZafer0/pafta/actions/workflows/ci.yml)
+[![PHP 8.2+](https://img.shields.io/badge/PHP-8.2%2B-9b2a22?style=flat-square)](#yapı)
+[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-263b5e?style=flat-square)](LICENSE)
+
+</div>
+
+---
+
+Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkezi ve sınır kutusu anında hesaplanır, bölge kendiliğinden kaydedilir. Bölgeleri adlandırabilir, renklendirebilir, listeleyip arayabilir, bir adresin hangi bölgenin içinde kaldığını görebilirsin. Arka uç küçük ve bağımsız bir PHP REST API'sidir; çerçeve kullanmaz.
+
+🌐 [Canlı demo](https://pafta.execore.cloud) · 🐙 [@AliZafer0](https://github.com/AliZafer0) · 🧶 [Tezgâh](https://github.com/AliZafer0/tezgah)
+
+## Sahne
+
+- **Pafta görünümü:** harita bir kadastro paftası gibi çerçevelenir. Kenarlarda kaydırdıkça güncellenen enlem ve boylam çentikleri, köşede pafta adı, canlı ölçek, bölge sayısı ve toplam alanı gösteren bir antet bulunur.
+- **Çizim ve düzenleme:** araç şeridinden ya da klavyeden (`P` çokgen, `R` dikdörtgen) çiz. Seçili bölge taranır ve köşeleri sürüklenerek düzenlenir.
+- **Ölçüm:** Turf.js ile alan (m², hektar ya da km²), çevre uzunluğu ve merkez.
+- **Kendiliğinden kayıt:** yeni bölge oluşturulur, sonraki her değişiklik aynı kaydı günceller; hızlı art arda düzenleme kopya kayıt üretmez.
+- **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
+- **Kayıt listesi:** sunucu tarafında sayfalama ve ada göre arama; bütün bölgeleri tek GeoJSON dosyası olarak indirme.
+- **Adres arama:** OpenStreetMap Nominatim (isteğe bağlı Google Places). Seçilen yerin hangi bölgenin içinde olduğu, değilse en yakın bölgeye uzaklığı gösterilir.
+- **81 il:** şehir seçince harita oraya gider.
+- **Klavye:** `F` bütün bölgeleri gösterir, `Delete` seçili bölgeyi siler, `Esc` çizimi ya da seçimi bırakır.
+
+> Canlı demo herkese açıktır: bölge çizip kaydedebilirsin, ama kayıtlar her gece örnek veriye sıfırlanır.
+
+## Atölye
+
+### API
+
+Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimindedir; doğrulama hataları `422` ile `details` dizisi döner. Aynı IP'den dakikada en çok 60 yazma ve 20 adres araması yapılabilir; aşılınca `429` ve `Retry-After` döner.
+
+| Yöntem | Yol | Açıklama |
+| --- | --- | --- |
+| `GET` | `/api/v1/zones?page=1&limit=10&q=ad` | Sayfalı liste (`items`, `page`, `per_page`, `total`, `last_page`) |
+| `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (haritaya yüklemek için) |
+| `GET` | `/api/v1/zones/{id}` | Tek bölge |
+| `POST` | `/api/v1/zones` | Yeni bölge (`201`) |
+| `PUT` | `/api/v1/zones/{id}` | Yalnız gönderilen alanları günceller |
+| `DELETE` | `/api/v1/zones/{id}` | Bölgeyi siler |
+| `DELETE` | `/api/v1/zones?ids=1,2,3` | En çok 100 bölgeyi siler |
+| `GET` | `/api/v1/places?q=...&provider=osm` | Adres / yer arama |
+
+```json
+{
+  "name": "Havalimanı",
+  "geometry": { "type": "Polygon", "coordinates": [[[30.786, 36.923], [30.776, 36.882], [30.818, 36.874], [30.786, 36.923]]] },
+  "area_m2": 16956791.02,
+  "tags": ["ulaşım"],
+  "style": { "fill": "#1e3a8a", "stroke": "#5b9cff", "weight": 2, "fillOpacity": 0.25, "dashArray": "6 6" },
+  "meta": { "kaynak": "elle çizim" }
+}
+```
+
+### Doğrulama ve güvenlik
+
+- **`name`:** 1–190 karakter; boşsa `Bölge-XXXX` üretilir.
+- **`geometry`:** yalnız Polygon ya da MultiPolygon. Halkalar kapalı ve en az 4 noktalı olmalı, toplamda en çok 10 000 nokta.
+- **Diğer alanlar:** `area_m2` sıfır ya da pozitif; `tags` en çok 20 etiket; `style` yalnız yukarıdaki alanlar; `meta` en çok 8 KB.
+- **Türetilen alanlar:** sınır kutusu ve merkez, veritabanı tetikleyicilerinde geometriden hesaplanır; istemciden alınmaz.
+- **Sorgular:** hepsi parametreli. Beklenmeyen hatalar günlüğe yazılır, ayrıntısı yalnız `APP_DEBUG` açıkken istemciye gider.
+- **Arayüz:** dışarıdan gelen her metni kaçışlayarak basar.
+
+## Yapı
+
+```text
+pafta/
+├─ public/            web kökü: index.php (ön denetleyici), assets/css, assets/js, assets/fonts
+├─ src/               Pafta\ ad alanı
+│  ├─ Config.php      ortam değişkenleri ve .env
+│  ├─ Router.php      yönlendirici, 404/405, hata yakalama
+│  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı
+│  ├─ Zones/          doğrulama
+│  └─ Controllers/    Home, Zone, Place
+├─ views/home.php     arayüz
+├─ database/          schema.sql (tekrar çalıştırılabilir), seed.sql
+└─ tests/             PHPUnit
+```
+
+PHP 8.2+ (`pdo_mysql`, isteğe bağlı `curl`), Composer ve MariaDB 10.6+ gerekir.
+
+```bash
+git clone https://github.com/AliZafer0/pafta.git
+cd pafta
+composer install
+cp .env.example .env                 # veritabanı bilgilerini doldur
+
+mariadb -e "CREATE DATABASE pafta CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mariadb pafta < database/schema.sql
+mariadb pafta < database/seed.sql    # isteğe bağlı: iki örnek bölge
+
+composer serve                       # http://127.0.0.1:8000
+composer test                        # PHPUnit
+```
+
+Üretimde web kökü **`public/`** olmalı; `src/`, `views/`, `vendor/` ve `.env` dışarıdan erişilemez kalır. Apache için:
+
+```apache
+DocumentRoot /srv/pafta/public
+<Directory /srv/pafta/public>
+    AllowOverride None
+    Require all granted
+    FallbackResource /index.php
+</Directory>
+# OpenStreetMap karoları Referer ister; "same-origin" ya da "no-referrer" kullanma.
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+# Önerilen içerik güvenlik politikası (Leaflet stil özniteliklerini kullandığı için style-src'de 'unsafe-inline' gerekir)
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+```
+
+| Ayar | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` | `127.0.0.1`, `3306`, `pafta` | Veritabanı bağlantısı |
+| `DB_DSN` | | Tam PDO bağlantı dizesi (verilirse yukarıdakiler yok sayılır) |
+| `APP_DEBUG` | `false` | Hata ayrıntılarını API yanıtlarında göster |
+| `NOMINATIM_USER_AGENT` | `Pafta/0.1 (+repo adresi)` | Nominatim'e kendini tanıtan ad ve iletişim adresi |
+| `NOMINATIM_COUNTRIES` | `tr` | Aramanın sınırlandığı ülke kodları |
+| `GOOGLE_MAPS_API_KEY` | | Tanımlıysa Google Places araması da açılır |
+| `CACHE_DIR` | sistem geçici dizini | Arama önbelleği ve hız sınırı sayaçları |
+| `MAX_ZONES` | `0` (sınırsız) | Saklanabilecek en çok bölge |
+| `DEMO_NOTICE` | | Sayfanın üstünde gösterilecek not |
+
+GitHub Actions her gönderimde PHP 8.2, 8.3 ve 8.4'te testleri çalıştırır; şemayı da MariaDB 10.11'de iki kez yükleyip dener.
+
+## Emek
+
+- Kod **[MIT](LICENSE)** lisanslıdır; dilediğin gibi kullan, değiştir, paylaş.
+- Hata, öneri ya da yeni bir fikir için [Issues](https://github.com/AliZafer0/pafta/issues) açık.
+- **Harita karoları:** [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap katkıcıları, ODbL). [Karo kuralı](https://operations.osmfoundation.org/policies/tiles/) gereği sayfa atıf gösterir ve `Referer` gönderilmesine izin verir. Yoğun kullanımda kendi karo sunucunu ya da ticari bir sağlayıcıyı kullan.
+- **Adres arama:** [Nominatim](https://operations.osmfoundation.org/policies/nominatim/). Kurallar gereği uygulama kendini tanıtır, saniyede en çok bir istek atar, sonuçları bir gün önbellekte tutar ve yazarken arama yapmaz.
+- **Yazı tipi:** [Barlow](https://github.com/jpt/barlow) (SIL Open Font License 1.1), sunucudan sunulur; tarayıcı Google'a istek atmaz.
+- **Kütüphaneler:** [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2), [Leaflet.draw](https://github.com/Leaflet/Leaflet.draw) 1.0.4 (MIT), [Turf.js](https://turfjs.org) 7.1.0 (MIT); sürümü sabit ve bütünlük karmalı (SRI) yüklenir. [vlucas/phpdotenv](https://github.com/vlucas/phpdotenv) (BSD-3).
+
+<div align="center">
+<br>
+<sub>parsel parsel çizildi</sub>
+</div>
+
+<!--
+   ┌───────────────────────────┐
+   │  S  ·  A  ·  Y  ·  E      │
+   │  Sahne Atölye Yapı Emek   │
+   └───────────────────────────┘
+-->

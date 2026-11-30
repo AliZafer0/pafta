@@ -1,0 +1,688 @@
+/* Pafta — harita üzerinde bölge çizme, ölçme ve kaydetme arayüzü.
+ * Leaflet (harita), Leaflet.draw (çizim ve köşe düzenleme), Turf.js (ölçüm). API: /api/v1/zones, /api/v1/places.
+ */
+'use strict';
+
+(() => {
+  // ---------- Yardımcılar ----------
+  const $ = (s) => document.querySelector(s);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const clone = (o) => JSON.parse(JSON.stringify(o ?? {}));
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const num = (n, d = 0) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const debounce = (fn, ms) => {
+    let t;
+    return (...a) => {
+      clearTimeout(t);
+      t = setTimeout(() => fn(...a), ms);
+    };
+  };
+
+  /** Alan: 1 hektarın altında m², 1000 hektara kadar hektar, üstünde km². */
+  function fmtArea(m2) {
+    if (m2 == null || !isFinite(m2)) return '–';
+    if (m2 < 10_000) return `${num(m2)} m²`;
+    if (m2 < 10_000_000) return `${num(m2 / 10_000, 2)} ha`;
+    return `${num(m2 / 1_000_000, 2)} km²`;
+  }
+  const fmtLength = (m) => (m < 1000 ? `${num(m)} m` : `${num(m / 1000, 2)} km`);
+  const fmtTime = (d = new Date()) => d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+
+  let toastTimer = 0;
+  function toast(text) {
+    const el = $('#bildirim');
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (el.hidden = true), 2600);
+  }
+
+  async function api(url, options = {}) {
+    const res = await fetch(url, { headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }, ...options });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const why = data.details ? data.details.join('; ') : data.message || data.error || `HTTP ${res.status}`;
+      throw Object.assign(new Error(why), { status: res.status });
+    }
+    return data;
+  }
+
+  // ---------- Sabitler ----------
+  const PALETTE = [
+    ['#1d4e89', 'Kadastro mavisi'],
+    ['#2a7f9e', 'Su'],
+    ['#3f6b3a', 'Orman'],
+    ['#8a5a2b', 'Toprak'],
+    ['#6b4c9a', 'Mor'],
+    ['#4a5458', 'Grafit'],
+  ];
+  const DEFAULT_STYLE = { stroke: '#1d4e89', fill: '#1d4e89', weight: 2, fillOpacity: 0.18, opacity: 1, dashArray: null };
+
+  // 81 il: ad, enlem, boylam
+  const CITIES = [
+    ['Adana', 37.0, 35.321], ['Adıyaman', 37.764, 38.276], ['Afyonkarahisar', 38.756, 30.538], ['Ağrı', 39.719, 43.051],
+    ['Aksaray', 38.372, 34.025], ['Amasya', 40.653, 35.833], ['Ankara', 39.933, 32.86], ['Antalya', 36.897, 30.713],
+    ['Ardahan', 41.11, 42.702], ['Artvin', 41.183, 41.818], ['Aydın', 37.844, 27.845], ['Balıkesir', 39.648, 27.886],
+    ['Bartın', 41.636, 32.339], ['Batman', 37.889, 41.132], ['Bayburt', 40.255, 40.224], ['Bilecik', 40.141, 29.979],
+    ['Bingöl', 38.885, 40.496], ['Bitlis', 38.401, 42.108], ['Bolu', 40.735, 31.609], ['Burdur', 37.72, 30.29],
+    ['Bursa', 40.195, 29.06], ['Çanakkale', 40.147, 26.405], ['Çankırı', 40.602, 33.615], ['Çorum', 40.55, 34.955],
+    ['Denizli', 37.776, 29.086], ['Diyarbakır', 37.914, 40.23], ['Düzce', 40.843, 31.156], ['Edirne', 41.677, 26.555],
+    ['Elazığ', 38.68, 39.226], ['Erzincan', 39.75, 39.5], ['Erzurum', 39.904, 41.267], ['Eskişehir', 39.766, 30.526],
+    ['Gaziantep', 37.066, 37.383], ['Giresun', 40.917, 38.39], ['Gümüşhane', 40.46, 39.481], ['Hakkari', 37.574, 43.74],
+    ['Hatay', 36.206, 36.157], ['Iğdır', 39.923, 44.045], ['Isparta', 37.765, 30.554], ['İstanbul', 41.008, 28.978],
+    ['İzmir', 38.424, 27.143], ['Kahramanmaraş', 37.575, 36.937], ['Karabük', 41.204, 32.627], ['Karaman', 37.176, 33.228],
+    ['Kars', 40.603, 43.097], ['Kastamonu', 41.376, 33.776], ['Kayseri', 38.731, 35.478], ['Kırıkkale', 39.845, 33.516],
+    ['Kırklareli', 41.735, 27.225], ['Kırşehir', 39.145, 34.163], ['Kilis', 36.716, 37.114], ['Kocaeli', 40.767, 29.94],
+    ['Konya', 37.871, 32.484], ['Kütahya', 39.422, 29.983], ['Malatya', 38.355, 38.309], ['Manisa', 38.619, 27.428],
+    ['Mardin', 37.312, 40.733], ['Mersin', 36.812, 34.642], ['Muğla', 37.214, 28.363], ['Muş', 38.734, 41.491],
+    ['Nevşehir', 38.624, 34.714], ['Niğde', 37.969, 34.683], ['Ordu', 40.986, 37.879], ['Osmaniye', 37.074, 36.247],
+    ['Rize', 41.02, 40.523], ['Sakarya', 40.781, 30.403], ['Samsun', 41.286, 36.33], ['Şanlıurfa', 37.167, 38.795],
+    ['Siirt', 37.932, 41.941], ['Sinop', 42.026, 35.153], ['Sivas', 39.747, 37.018], ['Şırnak', 37.517, 42.454],
+    ['Tekirdağ', 40.977, 27.511], ['Tokat', 40.313, 36.554], ['Trabzon', 41.005, 39.716], ['Tunceli', 39.107, 39.548],
+    ['Uşak', 38.682, 29.408], ['Van', 38.501, 43.4], ['Yalova', 40.655, 29.281], ['Yozgat', 39.82, 34.804],
+    ['Zonguldak', 41.451, 31.793],
+  ];
+
+  // ---------- Harita ----------
+  const map = L.map('harita', { zoomControl: false, renderer: L.svg({ padding: 0.5 }) }).setView([36.897, 30.713], 12);
+  L.control.zoom({ position: 'topleft', zoomInTitle: 'Yakınlaştır', zoomOutTitle: 'Uzaklaştır' }).addTo(map);
+  L.control.scale({ position: 'bottomleft', metric: true, imperial: false }).addTo(map);
+  // OSM karo kuralı: atıf bağlantısı zorunlu; sunucu Referer'ı engellememeli (Referrer-Policy).
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları',
+  }).addTo(map);
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+
+  const layerGroup = L.featureGroup().addTo(map);
+  /** @type {Map<string, {id:string, dbId?:number, name:string, layer:L.Polygon, geometry:object, metrics:object, style:object, _saving?:Promise}>} */
+  const zones = new Map();
+  let selectedId = null;
+  let seq = 0;
+  const findByDbId = (dbId) => [...zones.values()].find((z) => z.dbId === dbId) || null;
+
+  // Seçili bölgenin taraması: her renk için bir SVG deseni
+  function hatch(color) {
+    if (!/^#[0-9a-f]{6}$/i.test(color)) color = DEFAULT_STYLE.fill;
+    const id = `tarama-${color.slice(1)}`;
+    const svg = map.getPanes().overlayPane.querySelector('svg');
+    if (svg && !svg.querySelector(`#${id}`)) {
+      let defs = svg.querySelector('defs');
+      if (!defs) defs = svg.insertBefore(document.createElementNS('http://www.w3.org/2000/svg', 'defs'), svg.firstChild);
+      defs.insertAdjacentHTML(
+        'beforeend',
+        `<pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="${color}" fill-opacity="0.12"/><line x1="0" y1="0" x2="0" y2="7" stroke="${color}" stroke-width="1.6" stroke-opacity="0.75"/></pattern>`,
+      );
+    }
+    return `url(#${id})`;
+  }
+
+  function applyStyle(z) {
+    const s = { ...DEFAULT_STYLE, ...z.style };
+    const selected = z.id === selectedId;
+    z.layer.setStyle({
+      color: s.stroke,
+      weight: selected ? s.weight + 1.5 : s.weight,
+      opacity: 1,
+      dashArray: s.dashArray || null,
+      fillColor: selected ? hatch(s.fill) : s.fill,
+      fillOpacity: selected ? 1 : s.fillOpacity,
+    });
+  }
+
+  function metrics(geometry) {
+    const f = { type: 'Feature', geometry, properties: {} };
+    return {
+      area: turf.area(f),
+      perimeter: turf.length(turf.polygonToLine(f), { units: 'kilometers' }) * 1000,
+      centroid: turf.centroid(f).geometry.coordinates,
+      bbox: turf.bbox(f),
+    };
+  }
+
+  function addZone({ layer, name, style, dbId }) {
+    const id = `z${++seq}`;
+    const geometry = layer.toGeoJSON().geometry;
+    const z = { id, dbId, name, layer, geometry, metrics: metrics(geometry), style: { ...DEFAULT_STYLE, ...style } };
+    zones.set(id, z);
+    layerGroup.addLayer(layer);
+    layer.bindTooltip(esc(name), { permanent: true, direction: 'center', className: 'bolge-etiket', interactive: false });
+    layer.on('click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      if (!drawer) select(id);
+    });
+    layer.on('edit', () => {
+      z.geometry = layer.toGeoJSON().geometry;
+      z.metrics = metrics(z.geometry);
+      if (selectedId === id) renderSelected();
+      updateAntet();
+      scheduleSave(id);
+    });
+    applyStyle(z);
+    updateAntet();
+    return z;
+  }
+
+  function removeZone(id) {
+    const z = zones.get(id);
+    if (!z) return;
+    if (selectedId === id) select(null);
+    layerGroup.removeLayer(z.layer);
+    zones.delete(id);
+    updateAntet();
+  }
+
+  function layerFromGeometry(geometry) {
+    return L.geoJSON({ type: 'Feature', geometry, properties: {} }).getLayers()[0] || null;
+  }
+
+  // ---------- Seçim ve panel ----------
+  function select(id, { focus = false } = {}) {
+    const prev = zones.get(selectedId);
+    if (prev) {
+      prev.layer.editing?.disable();
+      selectedId = null;
+      applyStyle(prev);
+    }
+    selectedId = id && zones.has(id) ? id : null;
+    const z = zones.get(selectedId);
+    if (z) {
+      applyStyle(z);
+      z.layer.bringToFront();
+      z.layer.editing?.enable();
+      if (focus) map.fitBounds(z.layer.getBounds(), { padding: [60, 60], maxZoom: 17, animate: !reduceMotion });
+    }
+    renderSelected();
+    markList();
+  }
+
+  const nameInput = $('#ad');
+  const saveState = $('#kayit-durum');
+
+  function renderSelected() {
+    const z = zones.get(selectedId);
+    $('#secili-bos').hidden = !!z;
+    $('#secili-dolu').hidden = !z;
+    if (!z) return;
+    if (document.activeElement !== nameInput) nameInput.value = z.name;
+    const [lng, lat] = z.metrics.centroid;
+    $('#olcu-alan').innerHTML = `${esc(fmtArea(z.metrics.area))}${z.metrics.area >= 10_000 ? ` <small>${esc(num(z.metrics.area))} m²</small>` : ''}`;
+    $('#olcu-cevre').textContent = fmtLength(z.metrics.perimeter);
+    $('#olcu-merkez').textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+    $('#geojson').textContent = JSON.stringify(z.geometry, null, 2);
+    for (const btn of document.querySelectorAll('#renkler button')) btn.setAttribute('aria-checked', String(btn.dataset.renk === z.style.stroke));
+    $('#stil-dolgu').value = z.style.fillOpacity;
+    $('#stil-cizgi').value = z.style.dashArray || '';
+    if (!z._saving) saveState.textContent = z.dbId ? `Kayıtlı · #${z.dbId}` : 'Henüz kaydedilmedi';
+  }
+
+  $('#renkler').innerHTML = PALETTE.map(
+    ([hex, name]) => `<button type="button" role="radio" aria-checked="false" aria-label="${name}" title="${name}" data-renk="${hex}" style="--r:${hex}"></button>`,
+  ).join('');
+  $('#renkler').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-renk]');
+    const z = zones.get(selectedId);
+    if (!btn || !z) return;
+    z.style.stroke = z.style.fill = btn.dataset.renk;
+    applyStyle(z);
+    renderSelected();
+    scheduleSave(z.id);
+    loadList();
+  });
+  $('#stil-dolgu').addEventListener('input', (e) => {
+    const z = zones.get(selectedId);
+    if (!z) return;
+    z.style.fillOpacity = Number(e.target.value);
+    applyStyle(z);
+    scheduleSave(z.id);
+  });
+  $('#stil-cizgi').addEventListener('change', (e) => {
+    const z = zones.get(selectedId);
+    if (!z) return;
+    z.style.dashArray = e.target.value || null;
+    applyStyle(z);
+    scheduleSave(z.id);
+  });
+
+  function commitName() {
+    const z = zones.get(selectedId);
+    if (!z) return;
+    const name = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 190);
+    if (!name) return void (nameInput.value = z.name);
+    if (name === z.name) return;
+    z.name = name;
+    z.layer.setTooltipContent(esc(name));
+    scheduleSave(z.id, 0);
+  }
+  nameInput.addEventListener('change', commitName);
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') nameInput.blur();
+    if (e.key === 'Escape') {
+      nameInput.value = zones.get(selectedId)?.name ?? '';
+      nameInput.blur();
+    }
+  });
+
+  async function copy(text, done) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(done);
+    } catch {
+      toast('Kopyalanamadı; metni elle seçebilirsin.');
+    }
+  }
+  $('#merkez-kopyala').addEventListener('click', () => copy($('#olcu-merkez').textContent, 'Merkez koordinatı kopyalandı.'));
+  $('#geojson-kopyala').addEventListener('click', () => copy($('#geojson').textContent, 'GeoJSON kopyalandı.'));
+
+  // ---------- Kayıt ----------
+  // Aynı bölgenin kayıtları sıraya girer: ilk kayıt bitip kimlik gelmeden ikinci POST atılmaz (kopya kayıt olmaz).
+  const timers = new Map();
+  function scheduleSave(id, delay = 500) {
+    clearTimeout(timers.get(id));
+    timers.set(id, setTimeout(() => {
+      timers.delete(id);
+      save(id);
+    }, delay));
+  }
+
+  function save(id) {
+    const z = zones.get(id);
+    if (!z) return Promise.resolve(false);
+    z._saving = (z._saving || Promise.resolve()).then(() => saveNow(z)).finally(() => {
+      if (z._pending === 0) z._saving = null;
+    });
+    z._pending = (z._pending || 0) + 1;
+    return z._saving;
+  }
+
+  async function saveNow(z) {
+    const mine = z.id === selectedId;
+    if (mine) {
+      saveState.classList.remove('hata');
+      saveState.textContent = 'Kaydediliyor…';
+    }
+    const body = JSON.stringify({ name: z.name, geometry: z.geometry, area_m2: z.metrics.area, style: z.style });
+    try {
+      const data = z.dbId
+        ? await api(`/api/v1/zones/${z.dbId}`, { method: 'PUT', body })
+        : await api('/api/v1/zones', { method: 'POST', body });
+      const isNew = !z.dbId;
+      z.dbId = data.id;
+      if (z.id === selectedId) saveState.textContent = `Kaydedildi · ${fmtTime()}`;
+      if (isNew) loadList();
+      return true;
+    } catch (err) {
+      if (z.id === selectedId) {
+        saveState.classList.add('hata');
+        saveState.textContent = `Kaydedilemedi: ${err.message}`;
+      } else {
+        toast(`${z.name} kaydedilemedi: ${err.message}`);
+      }
+      return false;
+    } finally {
+      z._pending -= 1;
+    }
+  }
+
+  // ---------- Silme ----------
+  const deleteDialog = $('#sil-onay');
+  function askDelete(id) {
+    const z = zones.get(id);
+    if (!z) return;
+    $('#sil-metin').textContent = `"${z.name}" (${fmtArea(z.metrics.area)}) kalıcı olarak silinecek.`;
+    deleteDialog.returnValue = '';
+    deleteDialog.showModal();
+    deleteDialog.addEventListener('close', () => deleteDialog.returnValue === 'sil' && deleteZone(id), { once: true });
+  }
+  async function deleteZone(id) {
+    const z = zones.get(id);
+    if (!z) return;
+    clearTimeout(timers.get(id));
+    await z._saving;
+    try {
+      if (z.dbId) await api(`/api/v1/zones/${z.dbId}`, { method: 'DELETE' });
+      removeZone(id);
+      toast(`${z.name} silindi.`);
+      loadList();
+    } catch (err) {
+      toast(err.status === 404 ? 'Bölge zaten silinmiş.' : `Silinemedi: ${err.message}`);
+      if (err.status === 404) {
+        removeZone(id);
+        loadList();
+      }
+    }
+  }
+  $('#sil').addEventListener('click', () => askDelete(selectedId));
+
+  // ---------- Çizim ----------
+  let drawer = null;
+  const hint = (t) => ($('#ipucu').textContent = t);
+  const shapeOptions = () => ({ color: DEFAULT_STYLE.stroke, weight: 2, fillColor: DEFAULT_STYLE.fill, fillOpacity: 0.18 });
+
+  function setTool(name) {
+    for (const b of document.querySelectorAll('[data-arac]')) b.setAttribute('aria-pressed', String(b.dataset.arac === name));
+  }
+  function startDraw(kind) {
+    stopDraw();
+    select(null);
+    drawer =
+      kind === 'cokgen'
+        ? new L.Draw.Polygon(map, { allowIntersection: false, showArea: false, shapeOptions: shapeOptions() })
+        : new L.Draw.Rectangle(map, { showArea: false, shapeOptions: shapeOptions() });
+    drawer.enable();
+    setTool(kind);
+    hint(kind === 'cokgen' ? 'Köşeleri tıkla; bitirmek için ilk noktaya tıkla. Esc ile vazgeç.' : 'Sürükleyerek dikdörtgen çiz. Esc ile vazgeç.');
+  }
+  function stopDraw() {
+    drawer?.disable();
+    drawer = null;
+  }
+  map.on(L.Draw.Event.DRAWSTOP, () => {
+    drawer = null;
+    setTool(null);
+    hint('');
+  });
+  map.on(L.Draw.Event.CREATED, (e) => {
+    const n = zones.size + 1;
+    const z = addZone({ layer: e.layer, name: `Bölge ${n}`, style: clone(DEFAULT_STYLE) });
+    select(z.id);
+    save(z.id);
+    nameInput.focus();
+    nameInput.select();
+  });
+  map.on('click', () => {
+    if (!drawer) select(null);
+  });
+
+  function fitAll() {
+    if (!zones.size) return toast('Henüz bölge yok.');
+    map.fitBounds(layerGroup.getBounds(), { padding: [50, 50], maxZoom: 16, animate: !reduceMotion });
+  }
+  document.querySelector('.araclar').addEventListener('click', (e) => {
+    const tool = e.target.closest('[data-arac]')?.dataset.arac;
+    if (tool === 'sigdir') return fitAll();
+    if (!tool) return;
+    const active = document.querySelector(`[data-arac="${tool}"]`).getAttribute('aria-pressed') === 'true';
+    active ? stopDraw() : startDraw(tool);
+  });
+
+  // ---------- Çerçeve, antet ----------
+  const STEPS = [10, 5, 2, 1, 1 / 2, 1 / 4, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 / 360, 1 / 720, 1 / 3600];
+  function dms(value, step) {
+    const abs = Math.abs(value) + 1e-9;
+    const d = Math.floor(abs);
+    const mFloat = (abs - d) * 60;
+    const m = Math.floor(mFloat);
+    const s = Math.round((mFloat - m) * 60);
+    let out = `${d}°`;
+    if (step < 1) out += `${String(m).padStart(2, '0')}′`;
+    if (step < 1 / 60) out += `${String(s).padStart(2, '0')}″`;
+    return out;
+  }
+  function drawEdges() {
+    const b = map.getBounds();
+    const size = map.getSize();
+    const axis = (from, to, px) => {
+      const span = to - from;
+      const step = STEPS.find((s) => span / s >= 3 && span / s <= 12) || STEPS[STEPS.length - 1];
+      const out = [];
+      for (let v = Math.ceil(from / step) * step; v <= to; v += step) out.push(v);
+      return { step, values: out.filter((v) => px(v) > 24 && px(v) < (px === yPx ? size.y : size.x) - 24) };
+    };
+    const xPx = (lng) => map.latLngToContainerPoint([b.getCenter().lat, lng]).x;
+    const yPx = (lat) => map.latLngToContainerPoint([lat, b.getCenter().lng]).y;
+    const top = axis(b.getWest(), b.getEast(), xPx);
+    const left = axis(b.getSouth(), b.getNorth(), yPx);
+    $('#kenar-ust').innerHTML = top.values
+      .map((v) => `<span class="centik" style="left:${xPx(v).toFixed(1)}px">${dms(v, top.step)}</span><i class="cizik" style="left:${xPx(v).toFixed(1)}px"></i>`)
+      .join('');
+    $('#kenar-sol').innerHTML = left.values
+      .map((v) => `<span class="centik" style="top:${yPx(v).toFixed(1)}px">${dms(v, left.step)}</span><i class="cizik" style="top:${yPx(v).toFixed(1)}px"></i>`)
+      .join('');
+  }
+
+  const NICE = [500, 1000, 2000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2000000, 5000000, 10000000, 25000000];
+  function updateAntet() {
+    const c = map.getCenter();
+    // ekranda 1 piksel ≈ 0,2646 mm (96 dpi); ölçek paydası = metre/piksel ÷ 0,0002646
+    const mpp = (40075016.686 * Math.cos((c.lat * Math.PI) / 180)) / 2 ** (map.getZoom() + 8);
+    const raw = mpp / 0.0002646;
+    const scale = NICE.reduce((a, n) => (Math.abs(n - raw) < Math.abs(a - raw) ? n : a), NICE[0]);
+    $('#antet-olcek').textContent = `1:${num(scale)}`;
+    let nearest = CITIES[0];
+    let best = Infinity;
+    for (const city of CITIES) {
+      const d = (city[1] - c.lat) ** 2 + ((city[2] - c.lng) * Math.cos((c.lat * Math.PI) / 180)) ** 2;
+      if (d < best) [best, nearest] = [d, city];
+    }
+    $('#antet-ad').textContent = best < 2 ? nearest[0] : 'Türkiye';
+    $('#antet-sayi').textContent = num(zones.size);
+    $('#antet-alan').textContent = zones.size ? fmtArea([...zones.values()].reduce((a, z) => a + z.metrics.area, 0)) : '–';
+  }
+  $('#antet-tarih').textContent = new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+  const refreshFrame = () => {
+    drawEdges();
+    updateAntet();
+    map.getContainer().classList.toggle('etiketsiz', map.getZoom() < 12);
+  };
+  map.on('moveend zoomend resize', refreshFrame);
+  map.on('move', drawEdges);
+
+  // ---------- Şehir seçimi ----------
+  const citySelect = $('#sehir');
+  citySelect.innerHTML = '<option value="">Şehre git</option>' + [...CITIES].sort((a, b) => a[0].localeCompare(b[0], 'tr')).map((c) => `<option>${c[0]}</option>`).join('');
+  citySelect.addEventListener('change', () => {
+    const c = CITIES.find((x) => x[0] === citySelect.value);
+    if (c) map.flyTo([c[1], c[2]], 12, { duration: reduceMotion ? 0 : 0.8 });
+    citySelect.value = '';
+  });
+
+  // ---------- Kayıtlı bölgeler listesi ----------
+  const list = { page: 1, q: '', last: 1 };
+  const listEl = $('#bolgeler');
+
+  async function loadList() {
+    const params = new URLSearchParams({ page: list.page, limit: 12 });
+    if (list.q) params.set('q', list.q);
+    try {
+      const data = await api(`/api/v1/zones?${params}`);
+      list.page = data.page;
+      list.last = data.last_page;
+      $('#liste-sayi').textContent = data.total ? `(${num(data.total)})` : '';
+      listEl.innerHTML = data.items.length
+        ? data.items
+            .map((row) => {
+              const color = findByDbId(row.id)?.style.stroke || DEFAULT_STYLE.stroke;
+              return `<li><button type="button" data-db="${row.id}"><span class="renk" style="--r:${esc(color)}"></span><span class="isim">${esc(row.name)}</span><span class="alan">${esc(fmtArea(row.area_m2))}</span></button></li>`;
+            })
+            .join('')
+        : `<li class="bos">${list.q ? 'Bu adla bölge yok.' : 'Henüz kayıtlı bölge yok. Haritaya bir bölge çiz.'}</li>`;
+      renderPager();
+      markList();
+    } catch (err) {
+      listEl.innerHTML = `<li class="bos">Liste yüklenemedi: ${esc(err.message)}</li>`;
+    }
+  }
+  function renderPager() {
+    const nav = $('#sayfalar');
+    if (list.last <= 1) return void (nav.innerHTML = '');
+    const pages = [...new Set([1, list.page - 1, list.page, list.page + 1, list.last])].filter((p) => p >= 1 && p <= list.last).sort((a, b) => a - b);
+    let html = `<button type="button" data-sayfa="${list.page - 1}" ${list.page <= 1 ? 'disabled' : ''} aria-label="Önceki sayfa">‹</button>`;
+    pages.forEach((p, i) => {
+      if (i && p - pages[i - 1] > 1) html += '<span aria-hidden="true">…</span>';
+      html += `<button type="button" data-sayfa="${p}" ${p === list.page ? 'aria-current="page"' : ''}>${p}</button>`;
+    });
+    html += `<button type="button" data-sayfa="${list.page + 1}" ${list.page >= list.last ? 'disabled' : ''} aria-label="Sonraki sayfa">›</button>`;
+    nav.innerHTML = html;
+  }
+  function markList() {
+    const dbId = zones.get(selectedId)?.dbId;
+    for (const b of listEl.querySelectorAll('[data-db]')) b.setAttribute('aria-current', String(Number(b.dataset.db) === dbId));
+  }
+  $('#sayfalar').addEventListener('click', (e) => {
+    const p = Number(e.target.closest('[data-sayfa]')?.dataset.sayfa);
+    if (p >= 1 && p <= list.last) {
+      list.page = p;
+      loadList();
+    }
+  });
+  $('#liste-q').addEventListener(
+    'input',
+    debounce((e) => {
+      list.q = e.target.value.trim();
+      list.page = 1;
+      loadList();
+    }, 300),
+  );
+  listEl.addEventListener('click', async (e) => {
+    const dbId = Number(e.target.closest('[data-db]')?.dataset.db);
+    if (!dbId) return;
+    let z = findByDbId(dbId);
+    if (!z) {
+      try {
+        const row = await api(`/api/v1/zones/${dbId}`);
+        const layer = layerFromGeometry(row.geometry);
+        if (!layer) throw new Error('geometri okunamadı');
+        z = addZone({ layer, name: row.name, style: row.style || {}, dbId });
+      } catch (err) {
+        return toast(`Bölge açılamadı: ${err.message}`);
+      }
+    }
+    select(z.id, { focus: true });
+  });
+
+  async function loadZones() {
+    try {
+      const data = await api('/api/v1/zones?with=geometry');
+      for (const row of data.items.slice().reverse()) {
+        const layer = layerFromGeometry(row.geometry);
+        if (layer) addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id });
+      }
+      if (zones.size) map.fitBounds(layerGroup.getBounds(), { padding: [50, 50], maxZoom: 15, animate: false });
+    } catch (err) {
+      toast(`Bölgeler yüklenemedi: ${err.message}`);
+    }
+    refreshFrame();
+  }
+
+  $('#indir').addEventListener('click', () => {
+    if (!zones.size) return toast('İndirilecek bölge yok.');
+    const fc = {
+      type: 'FeatureCollection',
+      features: [...zones.values()].map((z) => ({
+        type: 'Feature',
+        id: z.dbId,
+        properties: { name: z.name, area_m2: Math.round(z.metrics.area * 100) / 100, style: z.style },
+        geometry: z.geometry,
+      })),
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `pafta-${new Date().toISOString().slice(0, 10)}.geojson` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // ---------- Adres arama ----------
+  // Nominatim kuralı: yazarken (otomatik tamamlama) arama yok; yalnız gönderilince.
+  const results = $('#arama-sonuc');
+  const pin = L.marker([0, 0], {
+    icon: L.divIcon({ className: 'nokta', html: '<svg viewBox="0 0 24 24" width="28" height="28" style="stroke:#b0306a;stroke-width:2.2"><circle cx="12" cy="12" r="6" fill="#fff"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6"/></svg>', iconSize: [28, 28], iconAnchor: [14, 14] }),
+    keyboard: false,
+  });
+  let found = [];
+
+  $('#arama').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = $('#arama-q').value.trim();
+    if (q.length < 3) return;
+    const provider = $('#arama-kaynak')?.value || 'osm';
+    results.hidden = false;
+    results.innerHTML = '<p>Aranıyor…</p>';
+    try {
+      const data = await api(`/api/v1/places?${new URLSearchParams({ q, provider })}`);
+      found = data.items.filter((r) => r.lat != null && r.lng != null);
+      results.innerHTML = found.length
+        ? found.map((r, i) => `<button type="button" data-sonuc="${i}"><b>${esc(r.name)}</b><span>${esc(r.address)}</span></button>`).join('')
+        : '<p>Sonuç bulunamadı. Daha genel bir ad dene.</p>';
+    } catch (err) {
+      results.innerHTML = `<p>${esc(err.status === 429 ? err.message : `Arama yapılamadı: ${err.message}`)}</p>`;
+    }
+  });
+  results.addEventListener('click', (e) => {
+    const r = found[Number(e.target.closest('[data-sonuc]')?.dataset.sonuc)];
+    if (!r) return;
+    results.hidden = true;
+    pin.setLatLng([r.lat, r.lng]).addTo(map);
+    map.flyTo([r.lat, r.lng], Math.max(map.getZoom(), 15), { duration: reduceMotion ? 0 : 0.8 });
+    showLocation(r);
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#arama')) results.hidden = true;
+  });
+
+  function showLocation(r) {
+    const pt = turf.point([r.lng, r.lat]);
+    const inside = [];
+    let nearest = null;
+    for (const z of zones.values()) {
+      const f = { type: 'Feature', geometry: z.geometry, properties: {} };
+      if (turf.booleanPointInPolygon(pt, f)) {
+        inside.push(z);
+        continue;
+      }
+      const rings = z.geometry.type === 'Polygon' ? z.geometry.coordinates : z.geometry.coordinates.flat();
+      for (const ring of rings) {
+        const d = turf.distance(pt, turf.nearestPointOnLine(turf.lineString(ring), pt), { units: 'kilometers' }) * 1000;
+        if (!nearest || d < nearest.d) nearest = { z, d };
+      }
+    }
+    const box = $('#konum');
+    box.classList.toggle('icinde', inside.length > 0);
+    let text;
+    if (inside.length) {
+      text = `Bu yer ${inside.map((z) => `<b>${esc(z.name)}</b>`).join(', ')} içinde.`;
+      select(inside[0].id);
+    } else if (nearest) {
+      text = `Hiçbir bölgenin içinde değil. En yakın bölge <b>${esc(nearest.z.name)}</b>, ${esc(fmtLength(nearest.d))} uzakta.`;
+    } else {
+      text = 'Haritada henüz bölge yok.';
+    }
+    box.innerHTML = `<strong class="baslik">${esc(r.name)}</strong>${text}<button type="button" class="kapat" aria-label="Kapat"><svg class="ik" aria-hidden="true"><use href="#i-close"/></svg></button>`;
+    box.hidden = false;
+  }
+  $('#konum').addEventListener('click', (e) => {
+    if (e.target.closest('.kapat')) {
+      $('#konum').hidden = true;
+      pin.remove();
+    }
+  });
+
+  // ---------- Yardım ve klavye ----------
+  $('#yardim-ac').addEventListener('click', () => $('#yardim').showModal());
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, select, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey) {
+      if (e.key === 'Escape' && !results.hidden) results.hidden = true;
+      return;
+    }
+    const key = e.key.toLowerCase();
+    if (key === 'p') startDraw('cokgen');
+    else if (key === 'r') startDraw('dikdortgen');
+    else if (key === 'f') fitAll();
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+      e.preventDefault();
+      askDelete(selectedId);
+    } else if (e.key === 'Escape') {
+      if (drawer) stopDraw();
+      else if (selectedId) select(null);
+      else $('#konum').hidden = true;
+    }
+  });
+
+  // ---------- Başlangıç ----------
+  refreshFrame();
+  loadZones();
+  loadList();
+})();

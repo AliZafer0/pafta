@@ -1,0 +1,182 @@
+<?php
+/** @var bool $googleEnabled */
+/** @var string|null $demoNotice */
+$e = static fn (?string $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+// Önbellek kırıcı: dosya değişince adresi de değişir (CDN eski sürümü vermesin).
+$asset = static function (string $path): string {
+    $file = dirname(__DIR__) . '/public' . $path;
+    return $path . (is_file($file) ? '?v=' . substr(md5((string) filemtime($file) . filesize($file)), 0, 8) : '');
+};
+?><!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Pafta · Harita üzerinde bölge çiz</title>
+  <meta name="description" content="Harita üzerinde bölge çiz, alanını ölç, GeoJSON olarak sakla.">
+  <meta name="theme-color" content="#eef0ea">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='2' fill='%23eef0ea' stroke='%231f2a2e' stroke-width='2'/%3E%3Cpath d='M8 22 13 9l11 5-4 10z' fill='%231d4e89' fill-opacity='.25' stroke='%231d4e89' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="/assets/fonts/barlow-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="<?= $asset('/assets/css/fonts.css') ?>">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" integrity="sha384-NZLkVuBRMEeB4VeZz27WwTRvlhec30biQ8Xx7zG7JJnkvEKRg5qi6BNbEXo9ydwv" crossorigin="anonymous">
+  <link rel="stylesheet" href="<?= $asset('/assets/css/app.css') ?>">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-polygon" viewBox="0 0 24 24"><path d="M5 18 8 5l11 4-3 10z"/><circle cx="5" cy="18" r="1.6"/><circle cx="8" cy="5" r="1.6"/><circle cx="19" cy="9" r="1.6"/><circle cx="16" cy="19" r="1.6"/></symbol>
+    <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1"/><path d="M5 15V5h10"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.8" r=".6"/></symbol>
+  </svg>
+
+  <header class="ust">
+    <a class="marka" href="/" aria-label="Pafta ana sayfa">Pafta</a>
+    <label class="sehir">
+      <span class="gizli">Şehre git</span>
+      <select id="sehir" aria-label="Şehre git"></select>
+    </label>
+    <form class="arama" id="arama" role="search">
+      <label for="arama-q" class="gizli">Adres ya da yer ara</label>
+      <svg class="ik ikon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="arama-q" type="search" placeholder="Adres ya da yer ara" minlength="3" maxlength="200" autocomplete="off" required>
+<?php if ($googleEnabled): ?>
+      <select id="arama-kaynak" aria-label="Arama kaynağı"><option value="osm">OpenStreetMap</option><option value="google">Google</option></select>
+<?php endif; ?>
+      <button type="submit">Ara</button>
+      <div class="sonuclar" id="arama-sonuc" hidden></div>
+    </form>
+    <button type="button" class="dugme-ikon" id="yardim-ac" aria-label="Kısayollar ve yardım" title="Kısayollar ve yardım"><svg class="ik" aria-hidden="true"><use href="#i-help"/></svg></button>
+  </header>
+<?php if ($demoNotice !== null): ?>
+  <p class="demo" role="note"><?= $e($demoNotice) ?></p>
+<?php endif; ?>
+
+  <main class="duzen">
+    <section class="pafta" aria-label="Harita">
+      <div class="cerceve" id="cerceve" aria-hidden="true">
+        <div class="kenar ust-kenar" id="kenar-ust"></div>
+        <div class="kenar sol-kenar" id="kenar-sol"></div>
+      </div>
+      <div id="harita" class="harita"></div>
+
+      <div class="araclar" role="toolbar" aria-label="Çizim araçları">
+        <button type="button" data-arac="cokgen" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
+        <button type="button" data-arac="dikdortgen" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
+        <button type="button" data-arac="sigdir" aria-label="Bütün bölgeleri göster (F)" title="Bütün bölgeleri göster (F)"><svg class="ik" aria-hidden="true"><use href="#i-fit"/></svg></button>
+      </div>
+      <p class="ipucu" id="ipucu" role="status" aria-live="polite"></p>
+
+      <aside class="konum" id="konum" hidden aria-live="polite"></aside>
+
+      <div class="antet" aria-label="Pafta künyesi">
+        <div class="antet-ad">
+          <span class="antet-etiket">Pafta</span>
+          <strong id="antet-ad">Antalya</strong>
+        </div>
+        <svg class="kuzey" viewBox="0 0 24 32" aria-label="Kuzey yukarıda"><path d="M12 2 18 26 12 21 6 26z"/><text x="12" y="31" text-anchor="middle">K</text></svg>
+        <dl class="antet-bilgi">
+          <div><dt>Ölçek</dt><dd id="antet-olcek">–</dd></div>
+          <div><dt>Bölge</dt><dd id="antet-sayi">0</dd></div>
+          <div><dt>Toplam alan</dt><dd id="antet-alan">–</dd></div>
+          <div><dt>Tarih</dt><dd id="antet-tarih"></dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <aside class="yan" aria-label="Bölgeler">
+      <section class="secili" id="secili" aria-labelledby="secili-baslik">
+        <div class="bos" id="secili-bos">
+          <h2 id="secili-baslik">Bir bölge seç ya da çiz</h2>
+          <p>Soldaki araçlarla haritaya çokgen ya da dikdörtgen çiz. Bölge kendiliğinden kaydedilir; seçince köşelerini sürükleyerek düzenleyebilirsin.</p>
+        </div>
+        <div class="dolu" id="secili-dolu" hidden>
+          <label class="ad">
+            <span class="gizli">Bölge adı</span>
+            <input id="ad" type="text" maxlength="190" autocomplete="off" aria-label="Bölge adı">
+          </label>
+          <p class="kayit-durum" id="kayit-durum" aria-live="polite"></p>
+          <dl class="olcu">
+            <div><dt>Alan</dt><dd id="olcu-alan"></dd></div>
+            <div><dt>Çevre</dt><dd id="olcu-cevre"></dd></div>
+            <div class="genis"><dt>Merkez</dt><dd><span id="olcu-merkez"></span> <button type="button" class="kucuk" id="merkez-kopyala" aria-label="Merkez koordinatını kopyala" title="Kopyala"><svg class="ik" aria-hidden="true"><use href="#i-copy"/></svg></button></dd></div>
+          </dl>
+          <fieldset class="stil">
+            <legend>Görünüm</legend>
+            <div class="renkler" id="renkler" role="radiogroup" aria-label="Renk"></div>
+            <label class="satir"><span>Dolgu</span><input id="stil-dolgu" type="range" min="0" max="0.8" step="0.05"></label>
+            <label class="satir"><span>Çizgi</span>
+              <select id="stil-cizgi">
+                <option value="">Düz</option>
+                <option value="6 6">Kesik</option>
+                <option value="2 8">Noktalı</option>
+                <option value="12 6 2 6">Uzun-kısa</option>
+              </select>
+            </label>
+          </fieldset>
+          <details class="geojson">
+            <summary>GeoJSON</summary>
+            <pre id="geojson"></pre>
+            <button type="button" class="kucuk" id="geojson-kopyala"><svg class="ik" aria-hidden="true"><use href="#i-copy"/></svg> Kopyala</button>
+          </details>
+          <button type="button" class="sil" id="sil"><svg class="ik" aria-hidden="true"><use href="#i-trash"/></svg> Bölgeyi sil</button>
+        </div>
+      </section>
+
+      <section class="liste" aria-labelledby="liste-baslik">
+        <div class="liste-ust">
+          <h2 id="liste-baslik">Kayıtlı bölgeler <span id="liste-sayi" class="sayi"></span></h2>
+          <button type="button" class="kucuk" id="indir" title="Bütün bölgeleri GeoJSON olarak indir"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> GeoJSON</button>
+        </div>
+        <label class="liste-ara">
+          <span class="gizli">Bölgelerde ara</span>
+          <input id="liste-q" type="search" placeholder="Ada göre süz" autocomplete="off">
+        </label>
+        <ol class="bolgeler" id="bolgeler"></ol>
+        <nav class="sayfalar" id="sayfalar" aria-label="Sayfalar"></nav>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="sil-onay" aria-labelledby="sil-baslik">
+    <form method="dialog">
+      <h2 id="sil-baslik">Bölge silinsin mi?</h2>
+      <p id="sil-metin"></p>
+      <div class="pencere-dugme">
+        <button value="iptal">Vazgeç</button>
+        <button value="sil" class="tehlike" autofocus>Sil</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="yardim" aria-labelledby="yardim-baslik">
+    <form method="dialog">
+      <h2 id="yardim-baslik">Pafta</h2>
+      <p>Haritaya bölge çiz; alanı, çevresi ve merkezi hesaplanır, bölge kendiliğinden kaydedilir. Bir adres arayınca hangi bölgenin içinde kaldığını görürsün.</p>
+      <table class="kisayol">
+        <tbody>
+          <tr><td><kbd>P</kbd></td><td>Çokgen çiz (bitirmek için ilk noktaya tıkla)</td></tr>
+          <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
+          <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
+          <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
+        </tbody>
+      </table>
+      <p class="not">Veriler <a href="/api/v1/zones">JSON API</a> üzerinden de okunabilir. Harita © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları.</p>
+      <div class="pencere-dugme"><button value="kapat" class="ana">Tamam</button></div>
+    </form>
+  </dialog>
+
+  <div class="bildirim" id="bildirim" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js" integrity="sha384-JP5UPxIO2Tm2o79Fb0tGYMa44jkWar53aBoCbd8ah0+LcCDoohTIYr+zIXyfGIJN" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@turf/turf@7.1.0/turf.min.js" integrity="sha384-V2sTNoSKrI8N2u8kNbpZ2kJh54vI+OABRWz1t5/4m+fJuVeIoIkmILoRhQ/XRqrS" crossorigin="anonymous"></script>
+  <script src="<?= $asset('/assets/js/app.js') ?>"></script>
+</body>
+</html>
