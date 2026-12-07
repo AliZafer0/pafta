@@ -84,7 +84,9 @@ pafta/
 │  └─ Controllers/    Home, Zone, Place
 ├─ views/home.php     arayüz
 ├─ database/          schema.sql (tekrar çalıştırılabilir), seed.sql
-└─ tests/             PHPUnit
+├─ docs/sorunlar.md   bilinen sorunlar ve test eksikleri
+├─ tests/             PHPUnit
+└─ CHANGELOG.md       sürüm geçmişi
 ```
 
 PHP 8.2+ (`pdo_mysql`, isteğe bağlı `curl`), Composer ve MariaDB 10.6+ gerekir.
