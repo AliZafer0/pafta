@@ -1,0 +1,202 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pafta\Tests\Integration;
+
+use PDO;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * İçe aktarma ucunun veritabanıyla uçtan uca testi. Gerçek bir PHP sunucusu başlatır ve HTTP ile konuşur.
+ *
+ * Yalnız PAFTA_TEST_DSN (ve gerekirse PAFTA_TEST_USER / PAFTA_TEST_PASS) verilince çalışır.
+ * Veritabanı boş ve şeması yüklenmiş olmalı; test zones tablosunu boşaltır. CI bunu MariaDB servisiyle yapar.
+ */
+final class ImportApiTest extends TestCase
+{
+    private const MAX_ZONES = 5;
+
+    /** @var resource|null */
+    private static $server = null;
+    private static string $base = '';
+    private static string $cache = '';
+
+    public static function setUpBeforeClass(): void
+    {
+        if (!getenv('PAFTA_TEST_DSN')) {
+            return;
+        }
+        $port = random_int(20_000, 40_000);
+        self::$base = "http://127.0.0.1:$port";
+        self::$cache = sys_get_temp_dir() . '/pafta-it-' . bin2hex(random_bytes(4));
+        $env = [
+            'DB_DSN' => getenv('PAFTA_TEST_DSN'),
+            'DB_USER' => (string) getenv('PAFTA_TEST_USER'),
+            'DB_PASS' => (string) getenv('PAFTA_TEST_PASS'),
+            'MAX_ZONES' => (string) self::MAX_ZONES,
+            'CACHE_DIR' => self::$cache,
+            'PATH' => (string) getenv('PATH'),
+        ];
+        $root = dirname(__DIR__, 2);
+        self::$server = proc_open(
+            [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$root/public", "$root/public/index.php"],
+            [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
+            $pipes,
+            $root,
+            $env,
+        );
+        for ($i = 0; $i < 50; $i++) {
+            if (@fsockopen('127.0.0.1', $port)) {
+                return;
+            }
+            usleep(100_000);
+        }
+        self::fail('PHP sunucusu başlamadı');
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        if (self::$server) {
+            proc_terminate(self::$server);
+            proc_close(self::$server);
+            exec('rm -rf ' . escapeshellarg(self::$cache));
+        }
+    }
+
+    protected function setUp(): void
+    {
+        if (!getenv('PAFTA_TEST_DSN')) {
+            self::markTestSkipped('PAFTA_TEST_DSN verilmedi');
+        }
+        self::pdo()->exec('DELETE FROM zones');
+        exec('rm -rf ' . escapeshellarg(self::$cache . '/rl'));
+    }
+
+    private static function pdo(): PDO
+    {
+        return new PDO((string) getenv('PAFTA_TEST_DSN'), (string) getenv('PAFTA_TEST_USER'), (string) getenv('PAFTA_TEST_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    }
+
+    private static function rows(): int
+    {
+        return (int) self::pdo()->query('SELECT COUNT(*) FROM zones')->fetchColumn();
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @return array{0: int, 1: array<string, mixed>|null}
+     */
+    private static function post(string $path, string $body, array $headers = ['Content-Type' => 'application/geo+json']): array
+    {
+        $lines = [];
+        foreach ($headers as $k => $v) {
+            $lines[] = "$k: $v";
+        }
+        $ctx = stream_context_create(['http' => ['method' => 'POST', 'header' => implode("\r\n", $lines), 'content' => $body, 'ignore_errors' => true, 'timeout' => 20]]);
+        $raw = file_get_contents(self::$base . $path, false, $ctx);
+        preg_match('#^HTTP/\S+ (\d{3})#', $http_response_header[0] ?? '', $m);
+        return [(int) ($m[1] ?? 0), json_decode((string) $raw, true)];
+    }
+
+    private static function square(float $x, float $y, string $name = 'K'): array
+    {
+        $d = 0.01;
+        return ['type' => 'Feature', 'properties' => ['name' => $name], 'geometry' => ['type' => 'Polygon', 'coordinates' => [[[$x, $y], [$x + $d, $y], [$x + $d, $y + $d], [$x, $y + $d], [$x, $y]]]]];
+    }
+
+    private static function fc(array ...$features): string
+    {
+        return json_encode(['type' => 'FeatureCollection', 'features' => $features], JSON_THROW_ON_ERROR);
+    }
+
+    private const BOWTIE = ['type' => 'Feature', 'properties' => ['name' => 'papyon'], 'geometry' => ['type' => 'Polygon', 'coordinates' => [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]]]];
+
+    public function testImportsAndComputesDerivedFields(): void
+    {
+        [$status, $json] = self::post('/api/v1/zones/import', self::fc(self::square(30, 37, 'Bir'), self::square(31, 37, 'İki')));
+        self::assertSame(201, $status, json_encode($json));
+        self::assertSame(2, $json['imported']);
+        self::assertSame(['Bir', 'İki'], array_column($json['zones'], 'name'));
+
+        $row = self::pdo()->query("SELECT area_m2, centroid_json FROM zones WHERE name = 'Bir'")->fetch(PDO::FETCH_ASSOC);
+        self::assertEqualsWithDelta(985_000, (float) $row['area_m2'], 15_000);
+        self::assertNotNull($row['centroid_json'], 'tetikleyici merkezi hesaplamalı');
+    }
+
+    public function testRejectsAllWhenOneIsInvalidUnlessSkip(): void
+    {
+        [$status, $json] = self::post('/api/v1/zones/import', self::fc(self::square(30, 37), self::BOWTIE));
+        self::assertSame(422, $status);
+        self::assertSame('import_invalid', $json['error']);
+        self::assertSame(1, $json['report']['invalid']);
+        self::assertSame(0, self::rows(), 'hiçbir şey yazılmamalı');
+
+        [$status, $json] = self::post('/api/v1/zones/import?on_error=skip', self::fc(self::square(30, 37), self::BOWTIE));
+        self::assertSame(201, $status);
+        self::assertSame(1, $json['imported']);
+        self::assertSame(1, self::rows());
+    }
+
+    public function testDryRunWritesNothing(): void
+    {
+        [$status, $json] = self::post('/api/v1/zones/import?dry_run=1', self::fc(self::square(30, 37), self::BOWTIE));
+        self::assertSame(200, $status);
+        self::assertTrue($json['dry_run']);
+        self::assertSame(0, $json['would_import']);
+        self::assertSame(0, self::rows());
+    }
+
+    public function testZoneLimitIsAllOrNothing(): void
+    {
+        $features = [];
+        for ($i = 0; $i < self::MAX_ZONES + 1; $i++) {
+            $features[] = self::square(30 + $i, 37);
+        }
+        [$status, $json] = self::post('/api/v1/zones/import', self::fc(...$features));
+        self::assertSame(507, $status);
+        self::assertSame(self::MAX_ZONES, $json['remaining']);
+        self::assertSame(0, self::rows());
+    }
+
+    public function testSecurityChecks(): void
+    {
+        $body = self::fc(self::square(30, 37));
+
+        [$status] = self::post('/api/v1/zones/import', $body, ['Content-Type' => 'text/plain']);
+        self::assertSame(415, $status, 'basit form türleri reddedilir');
+
+        [$status, $json] = self::post('/api/v1/zones/import', $body, ['Content-Type' => 'application/geo+json', 'Origin' => 'https://evil.example']);
+        self::assertSame(403, $status);
+        self::assertSame('cross_origin', $json['error']);
+
+        [$status] = self::post('/api/v1/zones/import', $body, ['Content-Type' => 'application/geo+json', 'Sec-Fetch-Site' => 'cross-site']);
+        self::assertSame(403, $status);
+
+        [$status] = self::post('/api/v1/zones', json_encode(['geometry' => self::square(30, 37)['geometry']]), ['Content-Type' => 'application/json', 'Origin' => 'https://evil.example']);
+        self::assertSame(403, $status, 'öteki yazma uçları da korunur');
+
+        [$status] = self::post('/api/v1/zones/import', str_repeat(' ', 2_000_001) . $body);
+        self::assertSame(413, $status, 'büyük gövde okunmadan reddedilir');
+
+        $deep = str_repeat('[', 40) . str_repeat(']', 40);
+        [$status] = self::post('/api/v1/zones/import', '{"type":"FeatureCollection","features":' . $deep . '}');
+        self::assertSame(400, $status, 'aşırı iç içe JSON reddedilir');
+
+        [$status] = self::post('/api/v1/zones/import?on_error[]=skip', $body);
+        self::assertSame(400, $status);
+
+        self::assertSame(0, self::rows());
+    }
+
+    public function testRequestRateLimit(): void
+    {
+        $body = self::fc(self::BOWTIE);
+        $codes = [];
+        for ($i = 0; $i < 11; $i++) {
+            [$codes[]] = self::post('/api/v1/zones/import?dry_run=1', $body);
+        }
+        self::assertSame(422, $codes[0]);
+        self::assertSame(429, $codes[10]);
+    }
+}

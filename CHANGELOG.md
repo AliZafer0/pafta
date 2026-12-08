@@ -4,6 +4,24 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ## [Yayımlanmadı]
 
+### Eklendi
+
+- GeoJSON içe aktarma ucu `POST /api/v1/zones/import`. FeatureCollection, Feature ya da çıplak Polygon/MultiPolygon alır. `dry_run=1` ile yalnız denetler. Varsayılan hep ya da hiç kuralıyla çalışır, `on_error=skip` verilirse geçersiz nesneler atlanır. Rapor her nesnenin sırasını ve reddedilme nedenini verir.
+- Sunucuda küresel alan hesabı (`Geo\Area`, Turf.js ile aynı formül). İçe aktarılan bölgelerin alanı dosyadan alınmaz, burada hesaplanır.
+- Çokgen geçerlilik denetimi (`Geo\Validity`): kesişen, kendine değen ya da üst üste binen kenarları ve alanı sıfır halkaları bulur. Kenarlar ızgaraya dağıtıldığı için 10 000 noktalık bir halka da hızla denetlenir.
+- Veritabanlı uçtan uca testler (`tests/Integration`). CI bunları MariaDB servisiyle çalıştırır.
+
+### Güvenlik
+
+- Yazma uçlarında kaynak denetimi: başka bir siteden gelen istekler (`Origin` uyuşmazlığı, `Sec-Fetch-Site: cross-site`) `403` alır.
+- İçe aktarmada sınırlar: gövde 2 MB, JSON derinliği 32, 500 nesne, toplam 50 000 nokta. Hız sınırı istek başına ve eklenen bölge başına ayrı tutulur.
+- JSON yanıtlarına `X-Content-Type-Options: nosniff` eklendi.
+
+### Düzeltildi
+
+- `MAX_ZONES` yarışı: eşzamanlı eklemeler sınırı aşabiliyordu. Sayma ve ekleme artık adlandırılmış kilit altında yapılıyor.
+- `DELETE /api/v1/zones?ids[]=…` gibi dizi biçimli parametre artık uyarı üretmiyor, `400` dönüyor.
+
 ## [0.1.0] - 2026-12-07
 
 İlk sürüm. Daha önceki ExeGeo örnek projesinin baştan yazılmış hali.

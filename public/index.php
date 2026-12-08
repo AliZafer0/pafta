@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Pafta\Config;
 use Pafta\Controllers\HomeController;
+use Pafta\Controllers\ImportController;
 use Pafta\Controllers\PlaceController;
 use Pafta\Controllers\ZoneController;
 use Pafta\Router;
@@ -24,6 +25,7 @@ $router->get('/', [HomeController::class, 'index']);
 $router->get('/api/v1/zones', [ZoneController::class, 'index']);
 $router->get('/api/v1/zones/{id}', [ZoneController::class, 'show']);
 $router->post('/api/v1/zones', [ZoneController::class, 'store']);
+$router->post('/api/v1/zones/import', [ImportController::class, 'store']);
 $router->put('/api/v1/zones/{id}', [ZoneController::class, 'update']);
 $router->delete('/api/v1/zones/{id}', [ZoneController::class, 'destroy']);
 $router->delete('/api/v1/zones', [ZoneController::class, 'destroyMany']);

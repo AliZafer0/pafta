@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Pafta\Controllers;
 
 use Pafta\Database;
-use Pafta\Config;
 use Pafta\Http\Json;
 use Pafta\Http\RateLimit;
+use Pafta\Http\SameOrigin;
 use Pafta\Zones\ZoneInput;
+use Pafta\Zones\ZoneLimitException;
+use Pafta\Zones\ZoneStore;
 use PDO;
 
 /**
@@ -91,12 +93,7 @@ final class ZoneController
     /** POST /api/v1/zones */
     public function store(): void
     {
-        if (!RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
-            return;
-        }
-        $max = (int) (Config::get('MAX_ZONES') ?? 0);
-        if ($max > 0 && (int) $this->pdo->query('SELECT COUNT(*) FROM zones')->fetchColumn() >= $max) {
-            Json::error(507, 'zone_limit_reached', "En çok $max bölge saklanabilir.");
+        if (!SameOrigin::allow() || !RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
             return;
         }
         $body = Json::body();
@@ -110,21 +107,20 @@ final class ZoneController
             return;
         }
 
-        $cols = array_keys($input->values);
-        $sql = sprintf(
-            'INSERT INTO zones (%s) VALUES (%s)',
-            implode(', ', $cols),
-            implode(', ', array_map(static fn ($c) => ':' . $c, $cols)),
-        );
-        $this->pdo->prepare($sql)->execute(self::bind($input->values));
+        try {
+            [$id] = (new ZoneStore($this->pdo))->insertMany([$input->values]);
+        } catch (ZoneLimitException $e) {
+            Json::error(507, 'zone_limit_reached', "En çok {$e->max} bölge saklanabilir.");
+            return;
+        }
 
-        Json::send(self::present($this->find((string) $this->pdo->lastInsertId())), 201);
+        Json::send(self::present($this->find((string) $id)), 201);
     }
 
     /** PUT /api/v1/zones/{id} — yalnız gönderilen alanlar değişir. */
     public function update(string $id): void
     {
-        if (!RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
+        if (!SameOrigin::allow() || !RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
             return;
         }
         if (self::id($id) === null) {
@@ -157,7 +153,7 @@ final class ZoneController
     /** DELETE /api/v1/zones/{id} */
     public function destroy(string $id): void
     {
-        if (!RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
+        if (!SameOrigin::allow() || !RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
             return;
         }
         $zoneId = self::id($id);
@@ -175,11 +171,11 @@ final class ZoneController
     /** DELETE /api/v1/zones?ids=1,2,3 — en çok 100 kimlik; geçersizler yok sayılır. */
     public function destroyMany(): void
     {
-        if (!RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
+        if (!SameOrigin::allow() || !RateLimit::allow('write', self::WRITES_PER_MINUTE)) {
             return;
         }
         $ids = array_values(array_unique(array_filter(
-            array_map(static fn ($v) => self::id(trim($v)), explode(',', (string) ($_GET['ids'] ?? ''))),
+            array_map(static fn ($v) => self::id(trim($v)), explode(',', is_string($_GET['ids'] ?? null) ? $_GET['ids'] : '')),
         )));
         if ($ids === [] || count($ids) > 100) {
             Json::error(400, 'invalid_ids', '1–100 arası geçerli kimlik gerekli');
@@ -203,8 +199,7 @@ final class ZoneController
 
     private static function badBody(): void
     {
-        $type = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
-        $type === 'application/json'
+        Json::contentType() === 'application/json'
             ? Json::error(400, 'invalid_json', 'Gövde geçerli bir JSON nesnesi olmalı (en çok 1 MB).')
             : Json::error(415, 'unsupported_media_type', 'İstek gövdesi application/json olmalı.');
     }

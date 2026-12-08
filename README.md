@@ -46,6 +46,7 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 | `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (haritaya yüklemek için) |
 | `GET` | `/api/v1/zones/{id}` | Tek bölge |
 | `POST` | `/api/v1/zones` | Yeni bölge (`201`) |
+| `POST` | `/api/v1/zones/import` | GeoJSON dosyasından toplu ekleme (`201`); aşağıya bak |
 | `PUT` | `/api/v1/zones/{id}` | Yalnız gönderilen alanları günceller |
 | `DELETE` | `/api/v1/zones/{id}` | Bölgeyi siler |
 | `DELETE` | `/api/v1/zones?ids=1,2,3` | En çok 100 bölgeyi siler |
@@ -55,10 +56,44 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 {
   "name": "Havalimanı",
   "geometry": { "type": "Polygon", "coordinates": [[[30.786, 36.923], [30.776, 36.882], [30.818, 36.874], [30.786, 36.923]]] },
-  "area_m2": 16956791.02,
+  "area_m2": 8928488.2,
   "tags": ["ulaşım"],
   "style": { "fill": "#1e3a8a", "stroke": "#5b9cff", "weight": 2, "fillOpacity": 0.25, "dashArray": "6 6" },
   "meta": { "kaynak": "elle çizim" }
+}
+```
+
+### GeoJSON içe aktarma
+
+`POST /api/v1/zones/import` gövdesi GeoJSON belgesinin kendisidir. Belge FeatureCollection, tek bir Feature ya da çıplak bir Polygon/MultiPolygon olabilir. İçerik türü `application/geo+json` ya da `application/json` olmalıdır.
+
+```bash
+curl -X POST 'https://pafta.execore.cloud/api/v1/zones/import?dry_run=1' \
+     -H 'Content-Type: application/geo+json' --data-binary @bolgeler.geojson
+```
+
+| Sorgu | Etkisi |
+| --- | --- |
+| `dry_run=1` | Yalnız denetler, hiçbir şey yazmaz. Yanıtta hangi bölgelerin ekleneceği ve alanları döner (`200`). |
+| `on_error=skip` | Geçersiz nesneler atlanır, geçerliler yazılır. Varsayılan `reject`: tek bir geçersiz nesne varsa hiçbir şey yazılmaz (`422 import_invalid`). |
+
+- **Eşleme:** ad `name`/`ad`/`title` özelliğinden, etiketler `tags` özelliğinden (dizi ya da virgüllü metin) alınır. Stil Pafta'nın `style` nesnesinden ya da simplestyle alanlarından (`fill`, `stroke`, `stroke-width`, `fill-opacity`, `stroke-opacity`) okunur. Kalan özellikler ve nesnenin `id` değeri `meta` içine (`kaynak_id`) yazılır. Pafta'nın "GeoJSON indir" çıktısı olduğu gibi geri alınabilir.
+- **Alan:** sunucuda hesaplanır, dosyadaki `area_m2` yok sayılır. Arayüzle aynı formül kullanılır (Turf.js, küresel alan).
+- **Geçerlilik:** kendini kesen, kendine değen ya da üst üste binen kenarlar, doğru üzerinde kalan (alanı sıfır) halkalar reddedilir. Rapor hangi nesnenin neden reddedildiğini sırasıyla (`index`) söyler.
+- **Uyarılar:** yükseklik değerleri atılır. Geçersiz stil varsayılan stille, 8 KB'yi aşan ek özellikler saklanmadan geçilir. Bunlar nesneyi reddettirmez, raporda uyarı olarak görünür.
+- **Koordinat sistemi:** yalnız WGS 84 (boylam, enlem). Belgede başka bir `crs` belirtilmişse dosyanın tamamı reddedilir.
+- **Sınırlar:** gövde en çok 2 MB (`IMPORT_MAX_BYTES`), en çok 500 nesne, dosyada toplam en çok 50 000 nokta, bölge başına en çok 10 000 nokta. JSON iç içelik derinliği en çok 32'dir. `MAX_ZONES` aşılacaksa hiçbir şey yazılmaz (`507`, yanıtta `remaining`).
+- **Hız:** aynı IP'den dakikada en çok 10 içe aktarma isteği (deneme dahil) ve on dakikada en çok 1000 bölge.
+
+```json
+{
+  "imported": 2,
+  "zones": [{ "index": 0, "id": 41, "name": "Liman", "area_m2": 495453.31 }, { "index": 2, "id": 42, "name": "Bölge-3F0A", "area_m2": 1204.5 }],
+  "report": {
+    "total": 3, "valid": 2, "invalid": 1,
+    "errors": [{ "index": 1, "name": "Çarşı", "errors": ["geometri: kenarlar kesişiyor (yaklaşık 30.711000, 36.904000)"] }],
+    "warnings": [{ "index": 0, "message": "yükseklik değerleri atıldı" }], "warning_count": 1
+  }
 }
 ```
 
@@ -68,6 +103,8 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 - **`geometry`:** yalnız Polygon ya da MultiPolygon. Halkalar kapalı ve en az 4 noktalı olmalı, toplamda en çok 10 000 nokta.
 - **Diğer alanlar:** `area_m2` sıfır ya da pozitif; `tags` en çok 20 etiket; `style` yalnız yukarıdaki alanlar; `meta` en çok 8 KB.
 - **Türetilen alanlar:** sınır kutusu ve merkez, veritabanı tetikleyicilerinde geometriden hesaplanır; istemciden alınmaz.
+- **Başka sitelerden istek:** yazma uçları yalnız JSON gövde kabul eder. Bu yüzden başka bir site basit bir form isteğiyle yazamaz, tarayıcı önce CORS ön isteği yapar ve API buna izin vermez. Ayrıca `Origin` başlığı sitenin adresiyle uyuşmayan ya da `Sec-Fetch-Site: cross-site` taşıyan yazma istekleri `403` ile reddedilir. curl gibi başlık göndermeyen istemciler etkilenmez.
+- **Bölge sınırı:** `MAX_ZONES` denetimi ve ekleme adlandırılmış bir veritabanı kilidi altında yapılır. Aynı anda gelen istekler sınırı aşamaz. Toplu eklemeler tek işlemde yazılır: ya hepsi yazılır ya hiçbiri.
 - **Sorgular:** hepsi parametreli. Beklenmeyen hatalar günlüğe yazılır, ayrıntısı yalnız `APP_DEBUG` açıkken istemciye gider.
 - **Arayüz:** dışarıdan gelen her metni kaçışlayarak basar.
 
@@ -79,9 +116,10 @@ pafta/
 ├─ src/               Pafta\ ad alanı
 │  ├─ Config.php      ortam değişkenleri ve .env
 │  ├─ Router.php      yönlendirici, 404/405, hata yakalama
-│  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı
-│  ├─ Zones/          doğrulama
-│  └─ Controllers/    Home, Zone, Place
+│  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı, kaynak denetimi
+│  ├─ Geo/            küresel alan, çokgen geçerliliği (kesişme)
+│  ├─ Zones/          doğrulama, GeoJSON içe aktarma, kilitli kayıt
+│  └─ Controllers/    Home, Zone, Import, Place
 ├─ views/home.php     arayüz
 ├─ database/          schema.sql (tekrar çalıştırılabilir), seed.sql
 ├─ docs/sorunlar.md   bilinen sorunlar ve test eksikleri
@@ -103,6 +141,9 @@ mariadb pafta < database/seed.sql    # isteğe bağlı: iki örnek bölge
 
 composer serve                       # http://127.0.0.1:8000
 composer test                        # PHPUnit
+
+# Veritabanlı uçtan uca testler (boş, şeması yüklenmiş bir veritabanı ister; zones tablosunu boşaltır)
+PAFTA_TEST_DSN="mysql:host=127.0.0.1;dbname=pafta_test;charset=utf8mb4" PAFTA_TEST_USER=root PAFTA_TEST_PASS=... composer test
 ```
 
 Üretimde web kökü **`public/`** olmalı; `src/`, `views/`, `vendor/` ve `.env` dışarıdan erişilemez kalır. Apache için:
@@ -130,6 +171,7 @@ Header always set Content-Security-Policy "default-src 'self'; script-src 'self'
 | `GOOGLE_MAPS_API_KEY` | | Tanımlıysa Google Places araması da açılır |
 | `CACHE_DIR` | sistem geçici dizini | Arama önbelleği ve hız sınırı sayaçları |
 | `MAX_ZONES` | `0` (sınırsız) | Saklanabilecek en çok bölge |
+| `IMPORT_MAX_BYTES` | `2000000` | İçe aktarılan dosyanın en büyük boyutu (bayt). PHP `post_max_size` bundan küçük olmamalı |
 | `DEMO_NOTICE` | | Sayfanın üstünde gösterilecek not |
 
 GitHub Actions her gönderimde PHP 8.2, 8.3 ve 8.4'te testleri çalıştırır; şemayı da MariaDB 10.11'de iki kez yükleyip dener.

@@ -14,9 +14,9 @@ use Pafta\Config;
 final class RateLimit
 {
     /** Sınır aşılmışsa yanıtı gönderir ve false döner; aşılmamışsa true. */
-    public static function allow(string $bucket, int $limit, int $window = 60): bool
+    public static function allow(string $bucket, int $limit, int $window = 60, int $cost = 1): bool
     {
-        $retry = self::hit($bucket, $limit, $window, $_SERVER['REMOTE_ADDR'] ?? 'yok');
+        $retry = self::hit($bucket, $limit, $window, $_SERVER['REMOTE_ADDR'] ?? 'yok', $cost);
         if ($retry === null) {
             return true;
         }
@@ -25,8 +25,11 @@ final class RateLimit
         return false;
     }
 
-    /** Pencere içindeki istek sayısını artırır; sınır aşıldıysa kaç saniye beklenmesi gerektiğini döner. */
-    public static function hit(string $bucket, int $limit, int $window, string $key): ?int
+    /**
+     * Pencere içindeki sayacı `$cost` kadar artırır; sınır aşıldıysa kaç saniye beklenmesi gerektiğini döner.
+     * Bedel, tek istekte birden çok kayıt yazan uçlar içindir (toplu silme, içe aktarma).
+     */
+    public static function hit(string $bucket, int $limit, int $window, string $key, int $cost = 1): ?int
     {
         $dir = Config::cacheDir() . '/rl';
         if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
@@ -39,7 +42,7 @@ final class RateLimit
             return null;
         }
         flock($h, LOCK_EX);
-        $count = (int) stream_get_contents($h) + 1;
+        $count = (int) stream_get_contents($h) + max(1, $cost);
         ftruncate($h, 0);
         rewind($h);
         fwrite($h, (string) $count);

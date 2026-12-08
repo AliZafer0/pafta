@@ -43,3 +43,15 @@ jobs:
           mysql -h 127.0.0.1 -uroot -proot pafta < database/schema.sql
           mysql -h 127.0.0.1 -uroot -proot pafta < database/seed.sql
           mysql -h 127.0.0.1 -uroot -proot pafta -e "SELECT COUNT(*) FROM zones WHERE centroid_json IS NOT NULL" | grep -q 2
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - name: Veritabanlı uçtan uca testler
+        env:
+          PAFTA_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=pafta;charset=utf8mb4
+          PAFTA_TEST_USER: root
+          PAFTA_TEST_PASS: root
+        run: vendor/bin/phpunit tests/Integration

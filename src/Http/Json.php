@@ -13,6 +13,7 @@ final class Json
         http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
         echo json_encode($data, self::FLAGS);
     }
 
@@ -23,23 +24,31 @@ final class Json
         self::send($body, $status);
     }
 
+    /** İsteğin içerik türü (parametresiz, küçük harf). */
+    public static function contentType(): string
+    {
+        return strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
+    }
+
     /**
      * İstek gövdesini JSON nesnesi olarak okur. Boş, bozuk ya da çok büyük gövdede null döner.
+     * Yalnız JSON türleri kabul edilir: bunlar başka bir siteden basit form isteğiyle gönderilemez,
+     * tarayıcı önce CORS ön isteği yapar ve sunucu buna izin vermez.
      *
+     * @param list<string> $types
      * @return array<string, mixed>|null
      */
-    public static function body(int $maxBytes = 1_000_000): ?array
+    public static function body(int $maxBytes = 1_000_000, array $types = ['application/json'], int $depth = 64): ?array
     {
-        $type = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
-        if ($type !== 'application/json') {
-            return null; // yalnız JSON kabul edilir; başka türler basit form istekleriyle gönderilebilir
+        if (!in_array(self::contentType(), $types, true)) {
+            return null;
         }
         $raw = file_get_contents('php://input', false, null, 0, $maxBytes + 1);
         if ($raw === false || $raw === '' || strlen($raw) > $maxBytes) {
             return null;
         }
         try {
-            $data = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+            $data = json_decode($raw, true, $depth, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             return null;
         }

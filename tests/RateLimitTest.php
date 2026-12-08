@@ -33,4 +33,11 @@ final class RateLimitTest extends TestCase
         self::assertNull(RateLimit::hit('t', 3, 60, '2.2.2.2'), 'başka IP etkilenmez');
         self::assertNull(RateLimit::hit('baska', 3, 60, '1.1.1.1'), 'başka kova etkilenmez');
     }
+
+    public function testCostCountsAsSeveralHits(): void
+    {
+        self::assertNull(RateLimit::hit('bedel', 10, 60, '1.1.1.1', 7));
+        self::assertNull(RateLimit::hit('bedel', 10, 60, '1.1.1.1', 3));
+        self::assertNotNull(RateLimit::hit('bedel', 10, 60, '1.1.1.1'));
+    }
 }
