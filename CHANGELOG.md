@@ -9,6 +9,7 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 - GeoJSON içe aktarma ucu `POST /api/v1/zones/import`. FeatureCollection, Feature ya da çıplak Polygon/MultiPolygon alır. `dry_run=1` ile yalnız denetler. Varsayılan hep ya da hiç kuralıyla çalışır, `on_error=skip` verilirse geçersiz nesneler atlanır. Rapor her nesnenin sırasını ve reddedilme nedenini verir.
 - Sunucuda küresel alan hesabı (`Geo\Area`, Turf.js ile aynı formül). İçe aktarılan bölgelerin alanı dosyadan alınmaz, burada hesaplanır.
 - Çokgen geçerlilik denetimi (`Geo\Validity`): kesişen, kendine değen ya da üst üste binen kenarları ve alanı sıfır halkaları bulur. Kenarlar ızgaraya dağıtıldığı için 10 000 noktalık bir halka da hızla denetlenir.
+- İçe aktarma arayüzü: dosya sürükle-bırak ya da seçme (`I`). Dosya önce `dry_run` ile denenir. Nesneler haritada kesik çizgiyle önizlenir, reddedilenler kırmızı görünür. Rapor penceresi nedenleri, uyarıları ve toplam alanı gösterir. Yazma ancak onaydan sonra yapılır; reddedilenleri atlama seçeneği vardır. Pencere masaüstünde sağda, telefonda altta açılır ve harita kalan alana sığdırılır.
 - Veritabanlı uçtan uca testler (`tests/Integration`). CI bunları MariaDB servisiyle çalıştırır.
 
 ### Güvenlik

@@ -28,9 +28,10 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 - **Kendiliğinden kayıt:** yeni bölge oluşturulur, sonraki her değişiklik aynı kaydı günceller; hızlı art arda düzenleme kopya kayıt üretmez.
 - **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
 - **Kayıt listesi:** sunucu tarafında sayfalama ve ada göre arama; bütün bölgeleri tek GeoJSON dosyası olarak indirme.
+- **GeoJSON içe aktarma:** dosyayı sayfaya sürükleyip bırak ya da "İçe aktar" düğmesiyle (`I`) seç. Dosya önce sunucuda denenir, hiçbir şey yazılmaz. Nesneler haritada kesik çizgiyle önizlenir, reddedilecekler kırmızı görünür. Rapor hangi nesnenin neden reddedildiğini, uyarıları ve geçerli bölgelerin toplam alanını gösterir. Onaylayınca yazılır. Reddedilen nesne varsa ya dosyayı düzeltirsin ya da "reddedilenleri atla" seçeneğiyle yalnız geçerlileri eklersin.
 - **Adres arama:** OpenStreetMap Nominatim (isteğe bağlı Google Places). Seçilen yerin hangi bölgenin içinde olduğu, değilse en yakın bölgeye uzaklığı gösterilir.
 - **81 il:** şehir seçince harita oraya gider.
-- **Klavye:** `F` bütün bölgeleri gösterir, `Delete` seçili bölgeyi siler, `Esc` çizimi ya da seçimi bırakır.
+- **Klavye:** `F` bütün bölgeleri gösterir, `I` GeoJSON içe aktarır, `Delete` seçili bölgeyi siler, `Esc` çizimi ya da seçimi bırakır.
 
 > Canlı demo herkese açıktır: bölge çizip kaydedebilirsin, ama kayıtlar her gece örnek veriye sıfırlanır.
 

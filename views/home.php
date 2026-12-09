@@ -29,6 +29,7 @@ $asset = static function (string $path): string {
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 19h14"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1"/><path d="M5 15V5h10"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
@@ -131,7 +132,11 @@ $asset = static function (string $path): string {
       <section class="liste" aria-labelledby="liste-baslik">
         <div class="liste-ust">
           <h2 id="liste-baslik">Kayıtlı bölgeler <span id="liste-sayi" class="sayi"></span></h2>
-          <button type="button" class="kucuk" id="indir" title="Bütün bölgeleri GeoJSON olarak indir"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> GeoJSON</button>
+          <div class="liste-dugme">
+            <button type="button" class="kucuk" id="ice-aktar" title="GeoJSON dosyasından bölge ekle (I); dosyayı sayfaya sürükleyip de bırakabilirsin"><svg class="ik" aria-hidden="true"><use href="#i-upload"/></svg> İçe aktar</button>
+            <button type="button" class="kucuk" id="indir" title="Bütün bölgeleri GeoJSON olarak indir"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> GeoJSON</button>
+          </div>
+          <input type="file" id="dosya" accept=".geojson,.json,application/geo+json,application/json" hidden>
         </div>
         <label class="liste-ara">
           <span class="gizli">Bölgelerde ara</span>
@@ -163,6 +168,7 @@ $asset = static function (string $path): string {
           <tr><td><kbd>P</kbd></td><td>Çokgen çiz (bitirmek için ilk noktaya tıkla)</td></tr>
           <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
+          <tr><td><kbd>I</kbd></td><td>GeoJSON içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
           <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
         </tbody>
@@ -171,6 +177,34 @@ $asset = static function (string $path): string {
       <div class="pencere-dugme"><button value="kapat" class="ana">Tamam</button></div>
     </form>
   </dialog>
+
+  <dialog id="aktar" class="aktar" aria-labelledby="aktar-baslik">
+    <form method="dialog">
+      <h2 id="aktar-baslik">İçe aktarma</h2>
+      <p class="aktar-dosya" id="aktar-dosya"></p>
+      <p class="aktar-ozet" id="aktar-ozet"></p>
+      <p class="aktar-not" id="aktar-not"></p>
+      <ol class="aktar-hatalar" id="aktar-hatalar" hidden></ol>
+      <details class="aktar-uyarilar" id="aktar-uyarilar" hidden>
+        <summary id="aktar-uyari-baslik"></summary>
+        <ul id="aktar-uyari-liste"></ul>
+      </details>
+      <label class="aktar-atla" id="aktar-atla-kutu" hidden><input type="checkbox" id="aktar-atla"> Reddedilenleri atla, geçerlileri ekle</label>
+      <p class="aktar-hata" id="aktar-hata" role="alert" hidden></p>
+      <div class="pencere-dugme">
+        <button value="iptal">Vazgeç</button>
+        <button value="ekle" id="aktar-ekle" class="ana">Ekle</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="birak" id="birak" hidden>
+    <div class="birak-kutu">
+      <svg class="ik" aria-hidden="true"><use href="#i-upload"/></svg>
+      <strong>GeoJSON dosyasını bırak</strong>
+      <span>FeatureCollection, Feature ya da Polygon · en çok 2 MB ve 500 nesne · önce denetlenir, onaylamadan hiçbir şey yazılmaz</span>
+    </div>
+  </div>
 
   <div class="bildirim" id="bildirim" role="status" aria-live="polite" hidden></div>
 

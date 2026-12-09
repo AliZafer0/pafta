@@ -551,14 +551,14 @@
     select(z.id, { focus: true });
   });
 
-  async function loadZones() {
+  async function loadZones({ fit = true } = {}) {
     try {
       const data = await api('/api/v1/zones?with=geometry');
       for (const row of data.items.slice().reverse()) {
         const layer = layerFromGeometry(row.geometry);
         if (layer) addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id });
       }
-      if (zones.size) map.fitBounds(layerGroup.getBounds(), { padding: [50, 50], maxZoom: 15, animate: false });
+      if (fit && zones.size) map.fitBounds(layerGroup.getBounds(), { padding: [50, 50], maxZoom: 15, animate: false });
     } catch (err) {
       toast(`Bölgeler yüklenemedi: ${err.message}`);
     }
@@ -582,6 +582,245 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // ---------- GeoJSON içe aktarma ----------
+  // Dosya önce sunucuda denenir (dry_run): hangi nesnenin neden reddedileceği raporlanır, nesneler haritada
+  // kesik çizgiyle önizlenir. Kullanıcı onaylamadan hiçbir şey yazılmaz.
+  const IMPORT_MAX_BYTES = 2_000_000;
+  const importDialog = $('#aktar');
+  const importState = { text: '', name: '', report: null, preview: null, wouldImport: 0, busy: false };
+
+  async function importRequest(text, { dryRun, skip }) {
+    const q = new URLSearchParams({ dry_run: dryRun ? '1' : '0', on_error: skip ? 'skip' : 'reject' });
+    const res = await fetch(`/api/v1/zones/import?${q}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/geo+json' },
+      body: text,
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  /** Sunucunun sıraladığı biçimde nesneler (rapordaki index bu sıraya göredir). */
+  function importFeatures(doc) {
+    if (doc?.type === 'FeatureCollection' && Array.isArray(doc.features)) return doc.features;
+    if (doc?.type === 'Feature') return [doc];
+    if (doc?.type === 'Polygon' || doc?.type === 'MultiPolygon') return [{ type: 'Feature', geometry: doc, properties: {} }];
+    return [];
+  }
+
+  function clearPreview() {
+    importState.preview?.remove();
+    importState.preview = null;
+  }
+
+  function drawPreview(doc, report) {
+    clearPreview();
+    const bad = new Set((report?.errors || []).map((e) => e.index));
+    const group = L.featureGroup();
+    importFeatures(doc).forEach((f, i) => {
+      const g = f?.geometry;
+      if (!g || (g.type !== 'Polygon' && g.type !== 'MultiPolygon')) return;
+      try {
+        const layer = L.geoJSON({ type: 'Feature', geometry: g, properties: {} }, {
+          interactive: false,
+          style: bad.has(i)
+            ? { color: '#a3262a', weight: 2, dashArray: '4 5', fillColor: '#a3262a', fillOpacity: 0.12 }
+            : { color: '#1d4e89', weight: 2, dashArray: '7 5', fillColor: '#1d4e89', fillOpacity: 0.08 },
+        });
+        const name = f.properties?.name ?? f.properties?.ad ?? f.properties?.title;
+        if (typeof name === 'string' && name.trim()) layer.bindTooltip(esc(name.trim().slice(0, 60)), { permanent: true, direction: 'center', className: 'onizleme-etiket', interactive: false });
+        group.addLayer(layer);
+      } catch {
+        // Bozuk koordinat: sunucu raporu zaten söyler, önizlemeyi atla.
+      }
+    });
+    if (!group.getLayers().length) return;
+    importState.preview = group.addTo(map);
+    // Pencere masaüstünde sağda, telefonda altta durur; önizleme kalan alana sığdırılır.
+    const box = importDialog.getBoundingClientRect();
+    const mapBox = map.getContainer().getBoundingClientRect();
+    const side = box.left > mapBox.left + mapBox.width / 2;
+    const br = side
+      ? [Math.max(60, mapBox.right - box.left + 40), 60]
+      : [60, Math.max(60, mapBox.bottom - box.top + 30)];
+    try {
+      map.fitBounds(group.getBounds(), { paddingTopLeft: [60, 60], paddingBottomRight: br, maxZoom: 16, animate: !reduceMotion });
+    } catch {
+      /* geçersiz sınır kutusu */
+    }
+  }
+
+  const plural = (n, word) => `${num(n)} ${word}`;
+
+  function renderImport() {
+    const r = importState.report;
+    const skip = $('#aktar-atla').checked;
+    const listed = r.errors.length;
+    $('#aktar-ozet').innerHTML = [
+      `<span><b>${num(r.total)}</b> nesne</span>`,
+      `<span><b>${num(r.valid)}</b> geçerli</span>`,
+      r.invalid ? `<span class="kirmizi"><b>${num(r.invalid)}</b> reddedildi</span>` : '',
+      r.warning_count ? `<span><b>${num(r.warning_count)}</b> uyarı</span>` : '',
+    ].join('');
+    const area = importState.area;
+    $('#aktar-not').textContent = r.valid
+      ? `Haritada kesik çizgiyle gösterildi${r.invalid ? '; kırmızılar reddedilecek' : ''}. Geçerli bölgelerin toplam alanı ${fmtArea(area)}. Alanlar sunucuda yeniden hesaplanır.`
+      : '';
+    const errs = $('#aktar-hatalar');
+    errs.hidden = !listed;
+    errs.innerHTML = r.errors
+      .map((e) => `<li><b>${num(e.index + 1)}. nesne${e.name ? ` · ${esc(e.name)}` : ''}</b>${e.errors.map(esc).join('<br>')}</li>`)
+      .join('') + (r.invalid > listed ? `<li>… ve ${num(r.invalid - listed)} nesne daha</li>` : '');
+    const warns = $('#aktar-uyarilar');
+    warns.hidden = !r.warning_count;
+    $('#aktar-uyari-baslik').textContent = `Uyarılar (${num(r.warning_count)}): bu nesneler yine alınır`;
+    $('#aktar-uyari-liste').innerHTML = r.warnings
+      .map((w) => `<li>${w.index == null ? '' : `${num(w.index + 1)}. nesne: `}${esc(w.message)}</li>`)
+      .join('');
+    $('#aktar-atla-kutu').hidden = !(r.invalid && r.valid);
+    const add = $('#aktar-ekle');
+    const count = r.invalid && !skip ? 0 : r.valid;
+    add.disabled = importState.busy || count === 0;
+    add.textContent = importState.busy
+      ? 'Ekleniyor…'
+      : count
+        ? `${plural(count, 'bölgeyi')} ekle`
+        : r.valid
+          ? 'Önce reddedilenleri atla'
+          : 'Eklenecek bölge yok';
+  }
+
+  function importError(text) {
+    const el = $('#aktar-hata');
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+
+  async function readImportFile(file) {
+    if (importState.busy || importDialog.open) return;
+    if (!/\.(geo)?json$/i.test(file.name) && !/json/i.test(file.type)) return toast('Yalnız .geojson ya da .json dosyası alınır.');
+    if (file.size > IMPORT_MAX_BYTES) return toast(`Dosya çok büyük (${num(file.size / 1e6, 1)} MB). En çok ${num(IMPORT_MAX_BYTES / 1e6)} MB.`);
+    let text, doc;
+    try {
+      text = await file.text();
+      doc = JSON.parse(text);
+    } catch {
+      return toast('Dosya okunamadı: geçerli bir JSON değil.');
+    }
+    importState.busy = true;
+    toast('Dosya denetleniyor…');
+    let res;
+    try {
+      res = await importRequest(text, { dryRun: true, skip: false });
+    } catch {
+      importState.busy = false;
+      return toast('Sunucuya ulaşılamadı.');
+    }
+    importState.busy = false;
+    const report = res.data.report;
+    if (!report) {
+      // Belgenin tamamı geçersiz (yanlış tür, WGS 84 dışı koordinat, çok büyük…) ya da istek reddedildi.
+      return toast(res.data.message ? `Dosya alınamadı: ${res.data.message}` : `Dosya alınamadı (HTTP ${res.status}).`);
+    }
+    Object.assign(importState, {
+      text,
+      name: file.name,
+      report,
+      wouldImport: res.data.would_import ?? 0,
+      area: (res.data.zones || []).reduce((t, z) => t + (Number(z.area_m2) || 0), 0),
+    });
+    $('#aktar-dosya').textContent = `${file.name} · ${num(file.size / 1000, file.size < 10_000 ? 1 : 0)} KB`;
+    $('#aktar-atla').checked = false;
+    importError('');
+    renderImport();
+    $('#bildirim').hidden = true;
+    importDialog.showModal();
+    drawPreview(doc, report);
+    const skipBox = $('#aktar-atla');
+    (!$('#aktar-atla-kutu').hidden ? skipBox : !$('#aktar-ekle').disabled ? $('#aktar-ekle') : importDialog.querySelector('[value="iptal"]')).focus();
+  }
+
+  $('#aktar-atla').addEventListener('change', renderImport);
+
+  importDialog.addEventListener('submit', async (e) => {
+    if (e.submitter?.value !== 'ekle') return;
+    e.preventDefault();
+    if (importState.busy) return;
+    importState.busy = true;
+    importError('');
+    renderImport();
+    let res;
+    try {
+      res = await importRequest(importState.text, { dryRun: false, skip: $('#aktar-atla').checked });
+    } catch {
+      res = { ok: false, status: 0, data: { message: 'Sunucuya ulaşılamadı.' } };
+    }
+    importState.busy = false;
+    if (!res.ok) {
+      if (res.data.report) importState.report = res.data.report;
+      renderImport();
+      return importError(res.data.message || `İçe aktarılamadı (HTTP ${res.status}).`);
+    }
+    const ids = new Set((res.data.zones || []).map((z) => z.id));
+    importDialog.close('eklendi');
+    await reloadZones();
+    const fresh = [...zones.values()].filter((z) => ids.has(z.dbId));
+    if (fresh.length) map.fitBounds(L.featureGroup(fresh.map((z) => z.layer)).getBounds(), { padding: [50, 50], maxZoom: 16, animate: !reduceMotion });
+    list.page = 1;
+    loadList();
+    toast(`${plural(res.data.imported, 'bölge')} eklendi.`);
+  });
+
+  importDialog.addEventListener('close', () => {
+    clearPreview();
+    importState.text = '';
+    importState.report = null;
+  });
+
+  async function reloadZones() {
+    select(null);
+    for (const id of [...zones.keys()]) removeZone(id);
+    await loadZones({ fit: false });
+  }
+
+  const fileInput = $('#dosya');
+  $('#ice-aktar').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (file) readImportFile(file);
+  });
+
+  // Sürükle-bırak: sayfanın herhangi bir yerine. Yalnız dosya sürüklenince katman görünür.
+  const dropLayer = $('#birak');
+  let dragDepth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  document.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e) || importDialog.open) return;
+    e.preventDefault();
+    dragDepth++;
+    dropLayer.hidden = false;
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = importDialog.open ? 'none' : 'copy';
+  });
+  document.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dropLayer.hidden = true;
+  });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropLayer.hidden = true;
+    const files = [...e.dataTransfer.files];
+    if (files.length > 1) toast('Bir seferde tek dosya; ilki alındı.');
+    if (files[0]) readImportFile(files[0]);
   });
 
   // ---------- Adres arama ----------
@@ -671,6 +910,7 @@
     if (key === 'p') startDraw('cokgen');
     else if (key === 'r') startDraw('dikdortgen');
     else if (key === 'f') fitAll();
+    else if (key === 'i') fileInput.click();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
       e.preventDefault();
       askDelete(selectedId);
