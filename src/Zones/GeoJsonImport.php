@@ -49,10 +49,16 @@ final class GeoJsonImport
 
     private int $points = 0;
 
-    /** @param array<mixed> $doc json_decode(..., true) çıktısı */
-    public static function plan(array $doc): self
+    /**
+     * @param array<mixed> $doc json_decode(..., true) çıktısı
+     * @param list<array{index: int|null, message: string}> $warnings Önceden oluşan uyarılar (ör. KML çevirisi)
+     */
+    public static function plan(array $doc, array $warnings = []): self
     {
         $plan = new self();
+        foreach ($warnings as $w) {
+            $plan->warn($w['index'], $w['message']);
+        }
         $plan->read($doc);
         return $plan;
     }

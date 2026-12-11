@@ -147,6 +147,27 @@ final class ImportApiTest extends TestCase
         self::assertSame(0, self::rows());
     }
 
+    public function testImportsKml(): void
+    {
+        $kml = '<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Kml</name>'
+            . '<Polygon><outerBoundaryIs><LinearRing><coordinates>30,37 30.01,37 30.01,37.01 30,37.01</coordinates></LinearRing></outerBoundaryIs></Polygon>'
+            . '</Placemark></Document></kml>';
+        $type = ['Content-Type' => 'application/vnd.google-earth.kml+xml'];
+        [$status, $json] = self::post('/api/v1/zones/import?dry_run=1', $kml, $type);
+        self::assertSame(200, $status, json_encode($json));
+        self::assertSame('FeatureCollection', $json['geojson']['type']);
+        self::assertSame(1, $json['report']['warning_count'], 'kapanmamış halka uyarısı');
+        self::assertSame(0, self::rows());
+
+        [$status, $json] = self::post('/api/v1/zones/import', $kml, $type);
+        self::assertSame(201, $status, json_encode($json));
+        self::assertSame(['Kml'], array_column($json['zones'], 'name'));
+
+        [$status, $json] = self::post('/api/v1/zones/import', '<?xml version="1.0"?><!DOCTYPE kml [<!ENTITY x "y">]><kml/>', $type);
+        self::assertSame(422, $status);
+        self::assertSame('invalid_kml', $json['error']);
+    }
+
     public function testZoneLimitIsAllOrNothing(): void
     {
         $features = [];

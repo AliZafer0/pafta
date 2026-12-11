@@ -30,6 +30,13 @@ final class Json
         return strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
     }
 
+    /** Ham istek gövdesi; boşsa ya da sınırı aşıyorsa null. */
+    public static function raw(int $maxBytes): ?string
+    {
+        $raw = file_get_contents('php://input', false, null, 0, $maxBytes + 1);
+        return $raw === false || $raw === '' || strlen($raw) > $maxBytes ? null : $raw;
+    }
+
     /**
      * İstek gövdesini JSON nesnesi olarak okur. Boş, bozuk ya da çok büyük gövdede null döner.
      * Yalnız JSON türleri kabul edilir: bunlar başka bir siteden basit form isteğiyle gönderilemez,
@@ -43,8 +50,8 @@ final class Json
         if (!in_array(self::contentType(), $types, true)) {
             return null;
         }
-        $raw = file_get_contents('php://input', false, null, 0, $maxBytes + 1);
-        if ($raw === false || $raw === '' || strlen($raw) > $maxBytes) {
+        $raw = self::raw($maxBytes);
+        if ($raw === null) {
             return null;
         }
         try {

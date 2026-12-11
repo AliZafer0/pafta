@@ -28,10 +28,10 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 - **Kendiliğinden kayıt:** yeni bölge oluşturulur, sonraki her değişiklik aynı kaydı günceller; hızlı art arda düzenleme kopya kayıt üretmez.
 - **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
 - **Kayıt listesi:** sunucu tarafında sayfalama ve ada göre arama; bütün bölgeleri tek GeoJSON dosyası olarak indirme.
-- **GeoJSON içe aktarma:** dosyayı sayfaya sürükleyip bırak ya da "İçe aktar" düğmesiyle (`I`) seç. Dosya önce sunucuda denenir, hiçbir şey yazılmaz. Nesneler haritada kesik çizgiyle önizlenir, reddedilecekler kırmızı görünür. Rapor hangi nesnenin neden reddedildiğini, uyarıları ve geçerli bölgelerin toplam alanını gösterir. Onaylayınca yazılır. Reddedilen nesne varsa ya dosyayı düzeltirsin ya da "reddedilenleri atla" seçeneğiyle yalnız geçerlileri eklersin.
+- **GeoJSON ve KML içe aktarma:** dosyayı (`.geojson`, `.json` ya da Google Earth'ten `.kml`) sayfaya sürükleyip bırak ya da "İçe aktar" düğmesiyle (`I`) seç. Dosya önce sunucuda denenir, hiçbir şey yazılmaz. Nesneler haritada kesik çizgiyle önizlenir, reddedilecekler kırmızı görünür. Rapor hangi nesnenin neden reddedildiğini, uyarıları ve geçerli bölgelerin toplam alanını gösterir. Onaylayınca yazılır. Reddedilen nesne varsa ya dosyayı düzeltirsin ya da "reddedilenleri atla" seçeneğiyle yalnız geçerlileri eklersin.
 - **Adres arama:** OpenStreetMap Nominatim (isteğe bağlı Google Places). Seçilen yerin hangi bölgenin içinde olduğu, değilse en yakın bölgeye uzaklığı gösterilir.
 - **81 il:** şehir seçince harita oraya gider.
-- **Klavye:** `F` bütün bölgeleri gösterir, `I` GeoJSON içe aktarır, `Delete` seçili bölgeyi siler, `Esc` çizimi ya da seçimi bırakır.
+- **Klavye:** `F` bütün bölgeleri gösterir, `I` GeoJSON ya da KML içe aktarır, `Delete` seçili bölgeyi siler, `Esc` çizimi ya da seçimi bırakır.
 
 > Canlı demo herkese açıktır: bölge çizip kaydedebilirsin, ama kayıtlar her gece örnek veriye sıfırlanır.
 
@@ -47,7 +47,7 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 | `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (haritaya yüklemek için) |
 | `GET` | `/api/v1/zones/{id}` | Tek bölge |
 | `POST` | `/api/v1/zones` | Yeni bölge (`201`) |
-| `POST` | `/api/v1/zones/import` | GeoJSON dosyasından toplu ekleme (`201`); aşağıya bak |
+| `POST` | `/api/v1/zones/import` | GeoJSON ya da KML dosyasından toplu ekleme (`201`); aşağıya bak |
 | `PUT` | `/api/v1/zones/{id}` | Yalnız gönderilen alanları günceller |
 | `DELETE` | `/api/v1/zones/{id}` | Bölgeyi siler |
 | `DELETE` | `/api/v1/zones?ids=1,2,3` | En çok 100 bölgeyi siler |
@@ -86,6 +86,21 @@ curl -X POST 'https://pafta.execore.cloud/api/v1/zones/import?dry_run=1' \
 - **Sınırlar:** gövde en çok 2 MB (`IMPORT_MAX_BYTES`), en çok 500 nesne, dosyada toplam en çok 50 000 nokta, bölge başına en çok 10 000 nokta. JSON iç içelik derinliği en çok 32'dir. `MAX_ZONES` aşılacaksa hiçbir şey yazılmaz (`507`, yanıtta `remaining`).
 - **Hız:** aynı IP'den dakikada en çok 10 içe aktarma isteği (deneme dahil) ve on dakikada en çok 1000 bölge.
 
+#### KML
+
+Aynı uç KML de alır: içerik türü `application/vnd.google-earth.kml+xml` (ya da `application/xml`, `text/xml`). KML önce GeoJSON'a çevrilir, sonra yukarıdaki kurallarla denetlenir. Denemede (`dry_run=1`) çevrilmiş belge yanıtın `geojson` alanında döner.
+
+```bash
+curl -X POST 'https://pafta.execore.cloud/api/v1/zones/import?dry_run=1' \
+     -H 'Content-Type: application/vnd.google-earth.kml+xml' --data-binary @bolgeler.kml
+```
+
+- Her `Placemark` bir nesnedir. `Polygon` çokgen olur; birden çok çokgen içeren `MultiGeometry` tek bir MultiPolygon olur. İç halkalar (`innerBoundaryIs`) delik olarak korunur. Nokta ve çizgiler raporda reddedilmiş görünür.
+- Ad `name`'den alınır. `description` ve `ExtendedData` alanları (`Data`, `SimpleData`) `meta`'ya, `Placemark`'ın `id`'si `kaynak_id`'ye yazılır. İçinde bulunduğu `Folder` adları etiket olur.
+- Stil Placemark'ın kendi `Style`'ından ya da `styleUrl`'in gösterdiği `Style`/`StyleMap` (normal) tanımından okunur. KML renkleri (`aabbggrr`) dolgu/çizgi rengine ve saydamlığa çevrilir; `<fill>0</fill>` saydam dolgu demektir.
+- Kapanmamış halkalar kapatılır ve uyarı verilir.
+- Güvenlik: `DOCTYPE` ya da `ENTITY` içeren belge ayrıştırılmadan reddedilir (XXE ve varlık şişirme saldırılarına karşı). Ayrıştırıcı ağa çıkmaz. KMZ desteklenmez; arşivi açıp içindeki `doc.kml`'yi yükle.
+
 ```json
 {
   "imported": 2,
@@ -119,7 +134,7 @@ pafta/
 │  ├─ Router.php      yönlendirici, 404/405, hata yakalama
 │  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı, kaynak denetimi
 │  ├─ Geo/            küresel alan, çokgen geçerliliği (kesişme)
-│  ├─ Zones/          doğrulama, GeoJSON içe aktarma, kilitli kayıt
+│  ├─ Zones/          doğrulama, GeoJSON/KML içe aktarma, kilitli kayıt
 │  └─ Controllers/    Home, Zone, Import, Place
 ├─ views/home.php     arayüz
 ├─ database/          schema.sql (tekrar çalıştırılabilir), seed.sql

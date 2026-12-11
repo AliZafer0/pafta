@@ -133,10 +133,10 @@ $asset = static function (string $path): string {
         <div class="liste-ust">
           <h2 id="liste-baslik">Kayıtlı bölgeler <span id="liste-sayi" class="sayi"></span></h2>
           <div class="liste-dugme">
-            <button type="button" class="kucuk" id="ice-aktar" title="GeoJSON dosyasından bölge ekle (I); dosyayı sayfaya sürükleyip de bırakabilirsin"><svg class="ik" aria-hidden="true"><use href="#i-upload"/></svg> İçe aktar</button>
+            <button type="button" class="kucuk" id="ice-aktar" title="GeoJSON ya da KML dosyasından bölge ekle (I); dosyayı sayfaya sürükleyip de bırakabilirsin"><svg class="ik" aria-hidden="true"><use href="#i-upload"/></svg> İçe aktar</button>
             <button type="button" class="kucuk" id="indir" title="Bütün bölgeleri GeoJSON olarak indir"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> GeoJSON</button>
           </div>
-          <input type="file" id="dosya" accept=".geojson,.json,application/geo+json,application/json" hidden>
+          <input type="file" id="dosya" accept=".geojson,.json,.kml,application/geo+json,application/json,application/vnd.google-earth.kml+xml" hidden>
         </div>
         <label class="liste-ara">
           <span class="gizli">Bölgelerde ara</span>
@@ -168,7 +168,7 @@ $asset = static function (string $path): string {
           <tr><td><kbd>P</kbd></td><td>Çokgen çiz (bitirmek için ilk noktaya tıkla)</td></tr>
           <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
-          <tr><td><kbd>I</kbd></td><td>GeoJSON içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
+          <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
           <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
         </tbody>
@@ -201,7 +201,7 @@ $asset = static function (string $path): string {
   <div class="birak" id="birak" hidden>
     <div class="birak-kutu">
       <svg class="ik" aria-hidden="true"><use href="#i-upload"/></svg>
-      <strong>GeoJSON dosyasını bırak</strong>
+      <strong>GeoJSON ya da KML dosyasını bırak</strong>
       <span>FeatureCollection, Feature ya da Polygon · en çok 2 MB ve 500 nesne · önce denetlenir, onaylamadan hiçbir şey yazılmaz</span>
     </div>
   </div>

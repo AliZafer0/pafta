@@ -584,18 +584,18 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
-  // ---------- GeoJSON içe aktarma ----------
+  // ---------- GeoJSON / KML içe aktarma ----------
   // Dosya önce sunucuda denenir (dry_run): hangi nesnenin neden reddedileceği raporlanır, nesneler haritada
   // kesik çizgiyle önizlenir. Kullanıcı onaylamadan hiçbir şey yazılmaz.
   const IMPORT_MAX_BYTES = 2_000_000;
   const importDialog = $('#aktar');
-  const importState = { text: '', name: '', report: null, preview: null, wouldImport: 0, busy: false };
+  const importState = { text: '', name: '', kml: false, report: null, preview: null, wouldImport: 0, busy: false };
 
-  async function importRequest(text, { dryRun, skip }) {
+  async function importRequest(text, { dryRun, skip, kml }) {
     const q = new URLSearchParams({ dry_run: dryRun ? '1' : '0', on_error: skip ? 'skip' : 'reject' });
     const res = await fetch(`/api/v1/zones/import?${q}`, {
       method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/geo+json' },
+      headers: { Accept: 'application/json', 'Content-Type': kml ? 'application/vnd.google-earth.kml+xml' : 'application/geo+json' },
       body: text,
     });
     const data = await res.json().catch(() => ({}));
@@ -700,12 +700,15 @@
 
   async function readImportFile(file) {
     if (importState.busy || importDialog.open) return;
-    if (!/\.(geo)?json$/i.test(file.name) && !/json/i.test(file.type)) return toast('Yalnız .geojson ya da .json dosyası alınır.');
+    if (/\.kmz$/i.test(file.name)) return toast('KMZ desteklenmiyor: arşivi açıp içindeki .kml dosyasını yükle.');
+    const kml = /\.kml$/i.test(file.name) || /kml/i.test(file.type);
+    if (!kml && !/\.(geo)?json$/i.test(file.name) && !/json/i.test(file.type)) return toast('Yalnız .geojson, .json ya da .kml dosyası alınır.');
     if (file.size > IMPORT_MAX_BYTES) return toast(`Dosya çok büyük (${num(file.size / 1e6, 1)} MB). En çok ${num(IMPORT_MAX_BYTES / 1e6)} MB.`);
     let text, doc;
     try {
       text = await file.text();
-      doc = JSON.parse(text);
+      // KML'yi sunucu çevirir; önizleme denemenin döndürdüğü GeoJSON ile çizilir.
+      if (!kml) doc = JSON.parse(text);
     } catch {
       return toast('Dosya okunamadı: geçerli bir JSON değil.');
     }
@@ -713,7 +716,7 @@
     toast('Dosya denetleniyor…');
     let res;
     try {
-      res = await importRequest(text, { dryRun: true, skip: false });
+      res = await importRequest(text, { dryRun: true, skip: false, kml });
     } catch {
       importState.busy = false;
       return toast('Sunucuya ulaşılamadı.');
@@ -724,8 +727,10 @@
       // Belgenin tamamı geçersiz (yanlış tür, WGS 84 dışı koordinat, çok büyük…) ya da istek reddedildi.
       return toast(res.data.message ? `Dosya alınamadı: ${res.data.message}` : `Dosya alınamadı (HTTP ${res.status}).`);
     }
+    if (kml) doc = res.data.geojson;
     Object.assign(importState, {
       text,
+      kml,
       name: file.name,
       report,
       wouldImport: res.data.would_import ?? 0,
@@ -753,7 +758,7 @@
     renderImport();
     let res;
     try {
-      res = await importRequest(importState.text, { dryRun: false, skip: $('#aktar-atla').checked });
+      res = await importRequest(importState.text, { dryRun: false, skip: $('#aktar-atla').checked, kml: importState.kml });
     } catch {
       res = { ok: false, status: 0, data: { message: 'Sunucuya ulaşılamadı.' } };
     }

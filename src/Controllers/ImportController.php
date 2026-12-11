@@ -10,14 +10,17 @@ use Pafta\Http\Json;
 use Pafta\Http\RateLimit;
 use Pafta\Http\SameOrigin;
 use Pafta\Zones\GeoJsonImport;
+use Pafta\Zones\KmlImport;
 use Pafta\Zones\ZoneLimitException;
 use Pafta\Zones\ZoneStore;
 use RuntimeException;
 
 /**
- * POST /api/v1/zones/import — GeoJSON dosyasından toplu bölge ekleme.
+ * POST /api/v1/zones/import — GeoJSON ya da KML dosyasından toplu bölge ekleme.
  *
- * Gövde: GeoJSON belgesinin kendisi (`application/geo+json` ya da `application/json`).
+ * Gövde: GeoJSON belgesinin kendisi (`application/geo+json` ya da `application/json`) ya da KML
+ * (`application/vnd.google-earth.kml+xml`, `application/xml`, `text/xml`). KML önce GeoJSON'a çevrilir;
+ * denemede (`dry_run=1`) çevrilmiş belge de `geojson` alanında döner, arayüz önizlemeyi bununla çizer.
  * Sorgu: `dry_run=1` yalnız denetler, hiçbir şey yazmaz; `on_error=skip` geçersiz nesneleri atlayıp
  * geçerlileri yazar. Varsayılan hep ya da hiç: tek bir geçersiz nesne varsa hiçbir şey yazılmaz.
  */
@@ -32,14 +35,17 @@ final class ImportController
     /** GeoJSON için yeterli JSON iç içelik derinliği (MultiPolygon noktası 7. düzeyde). */
     private const JSON_DEPTH = 32;
     private const TYPES = ['application/geo+json', 'application/json'];
+    /** KML türleri. Hiçbiri basit form isteğiyle gönderilemez; başka siteden gelişte CORS ön isteği gerekir. */
+    private const KML_TYPES = ['application/vnd.google-earth.kml+xml', 'application/xml', 'text/xml'];
 
     public function store(): void
     {
         if (!SameOrigin::allow() || !RateLimit::allow('import', self::REQUESTS_PER_MINUTE)) {
             return;
         }
-        if (!in_array(Json::contentType(), self::TYPES, true)) {
-            Json::error(415, 'unsupported_media_type', 'İstek gövdesi application/geo+json ya da application/json olmalı.');
+        $kml = in_array(Json::contentType(), self::KML_TYPES, true);
+        if (!$kml && !in_array(Json::contentType(), self::TYPES, true)) {
+            Json::error(415, 'unsupported_media_type', 'İstek gövdesi GeoJSON (application/geo+json, application/json) ya da KML (application/vnd.google-earth.kml+xml) olmalı.');
             return;
         }
         $max = self::maxBytes();
@@ -55,16 +61,34 @@ final class ImportController
             return;
         }
 
-        $doc = Json::body($max, self::TYPES, self::JSON_DEPTH);
-        if ($doc === null) {
-            Json::error(400, 'invalid_json', sprintf('Gövde geçerli bir GeoJSON nesnesi olmalı (en çok %s KB).', number_format($max / 1000, 0, ',', '.')));
-            return;
+        $warnings = [];
+        $converted = null;
+        if ($kml) {
+            $raw = Json::raw($max);
+            if ($raw === null) {
+                Json::error(400, 'invalid_kml', sprintf('Gövde boş ya da çok büyük (en çok %s KB).', number_format($max / 1000, 0, ',', '.')));
+                return;
+            }
+            $k = KmlImport::convert($raw);
+            unset($raw);
+            if ($k->fatal !== null) {
+                Json::error(422, 'invalid_kml', $k->fatal);
+                return;
+            }
+            $doc = $converted = $k->geojson;
+            $warnings = $k->warnings;
+        } else {
+            $doc = Json::body($max, self::TYPES, self::JSON_DEPTH);
+            if ($doc === null) {
+                Json::error(400, 'invalid_json', sprintf('Gövde geçerli bir GeoJSON nesnesi olmalı (en çok %s KB).', number_format($max / 1000, 0, ',', '.')));
+                return;
+            }
         }
 
-        $plan = GeoJsonImport::plan($doc);
+        $plan = GeoJsonImport::plan($doc, $warnings);
         unset($doc);
         if ($plan->fatal !== null) {
-            Json::error(422, 'invalid_geojson', $plan->fatal);
+            Json::error(422, $kml ? 'invalid_kml' : 'invalid_geojson', $plan->fatal);
             return;
         }
         $report = $plan->report();
@@ -82,7 +106,7 @@ final class ImportController
                 'would_import' => $onError === 'skip' || $plan->invalidCount === 0 ? count($plan->valid) : 0,
                 'zones' => array_map(static fn ($z) => ['index' => $z['index'], 'name' => $z['name'], 'area_m2' => $z['values']['area_m2']], array_slice($plan->valid, 0, GeoJsonImport::MAX_REPORTED)),
                 'report' => $report,
-            ]);
+            ] + ($converted !== null ? ['geojson' => $converted] : []));
             return;
         }
 
