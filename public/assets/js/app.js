@@ -479,6 +479,8 @@
 
   // ---------- Kayıtlı bölgeler listesi ----------
   const list = { page: 1, q: '', last: 1 };
+  let listTotal = 0; // son liste isteğindeki toplam (süzgeçli)
+  let listTotalAll = 0; // süzgeçsiz toplam
   const listEl = $('#bolgeler');
 
   async function loadList() {
@@ -489,6 +491,8 @@
       list.page = data.page;
       list.last = data.last_page;
       $('#liste-sayi').textContent = data.total ? `(${num(data.total)})` : '';
+      listTotal = data.total;
+      if (!list.q) listTotalAll = data.total;
       listEl.innerHTML = data.items.length
         ? data.items
             .map((row) => {
@@ -565,23 +569,65 @@
     refreshFrame();
   }
 
-  $('#indir').addEventListener('click', () => {
-    if (!zones.size) return toast('İndirilecek bölge yok.');
-    const fc = {
-      type: 'FeatureCollection',
-      features: [...zones.values()].map((z) => ({
-        type: 'Feature',
-        id: z.dbId,
-        properties: { name: z.name, area_m2: Math.round(z.metrics.area * 100) / 100, style: z.style },
-        geometry: z.geometry,
-      })),
+  // ---------- Dışa aktarma ----------
+  // Dosyayı sunucu üretir (GET /api/v1/zones/export); burada yalnız kapsam seçilir. Kaydedilmemiş bölge dosyaya girmez.
+  const exportDialog = $('#disa');
+  const exportState = { counts: {}, query: {} };
+
+  function exportScopes() {
+    const z = zones.get(selectedId);
+    const b = map.getBounds();
+    const visible = [...zones.values()].filter((x) => x.dbId && b.intersects(x.layer.getBounds()));
+    const r = (v) => Math.round(v * 1e5) / 1e5;
+    const bbox = [Math.max(-180, r(b.getWest())), Math.max(-90, r(b.getSouth())), Math.min(180, r(b.getEast())), Math.min(90, r(b.getNorth()))].join(',');
+    const saved = [...zones.values()].filter((x) => x.dbId).length;
+    return {
+      secili: { n: z?.dbId ? 1 : 0, label: z ? (z.dbId ? z.name : 'henüz kaydedilmedi') : 'seçili bölge yok', query: z?.dbId ? { ids: String(z.dbId) } : null },
+      gorunen: { n: visible.length, query: visible.length ? { bbox } : null },
+      suzulen: { n: list.q ? listTotal : 0, label: list.q ? `“${list.q}”` : 'süzgeç yok', query: list.q && listTotal ? { q: list.q } : null },
+      hepsi: { n: Math.max(saved, listTotalAll), query: saved || listTotalAll ? {} : null },
     };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `pafta-${new Date().toISOString().slice(0, 10)}.geojson` });
+  }
+
+  function renderExport() {
+    const scopes = exportScopes();
+    for (const [key, s] of Object.entries(scopes)) {
+      const input = exportDialog.querySelector(`[name="kapsam"][value="${key}"]`);
+      input.disabled = !s.query;
+      $(`#disa-${key}`).textContent = key === 'secili' || (s.label && !s.n) ? s.label : s.label ? `${s.label} · ${num(s.n)}` : num(s.n);
+    }
+    let cur = exportDialog.querySelector('[name="kapsam"]:checked');
+    if (!cur || cur.disabled) {
+      cur = ['secili', 'gorunen', 'hepsi'].map((k) => exportDialog.querySelector(`[name="kapsam"][value="${k}"]`)).find((i) => !i.disabled);
+      if (cur) cur.checked = true;
+    }
+    const kml = exportDialog.querySelector('[name="bicim"]:checked').value === 'kml';
+    $('#disa-indir').disabled = !cur;
+    $('#disa-not').textContent = cur
+      ? `${kml ? 'KML: renkler, etiketler ve ek alanlar korunur; Google Earth ve Haritalarım doğrudan açar.' : 'GeoJSON: Pafta\'nın stili ve simplestyle renkleri birlikte yazılır.'} Dosya Pafta'ya geri de aktarılabilir.`
+      : 'Dışa aktarılacak kayıtlı bölge yok.';
+    exportState.scopes = scopes;
+  }
+
+  function openExport() {
+    if (importDialog.open || exportDialog.open) return;
+    exportDialog.querySelectorAll('[name="kapsam"]').forEach((i) => (i.checked = false));
+    renderExport();
+    exportDialog.showModal();
+  }
+  $('#indir').addEventListener('click', openExport);
+  exportDialog.addEventListener('change', renderExport);
+  exportDialog.addEventListener('close', () => {
+    if (exportDialog.returnValue !== 'indir') return;
+    const key = exportDialog.querySelector('[name="kapsam"]:checked')?.value;
+    const query = exportState.scopes?.[key]?.query;
+    if (!query) return;
+    const format = exportDialog.querySelector('[name="bicim"]:checked').value;
+    const a = Object.assign(document.createElement('a'), { href: `/api/v1/zones/export?${new URLSearchParams({ format, ...query })}`, download: '' });
     document.body.append(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`${num(exportState.scopes[key].n)} bölge ${format === 'kml' ? 'KML' : 'GeoJSON'} olarak indiriliyor.`);
   });
 
   // ---------- GeoJSON / KML içe aktarma ----------
@@ -916,6 +962,7 @@
     else if (key === 'r') startDraw('dikdortgen');
     else if (key === 'f') fitAll();
     else if (key === 'i') fileInput.click();
+    else if (key === 'e') openExport();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
       e.preventDefault();
       askDelete(selectedId);

@@ -27,7 +27,8 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 - **Ölçüm:** Turf.js ile alan (m², hektar ya da km²), çevre uzunluğu ve merkez.
 - **Kendiliğinden kayıt:** yeni bölge oluşturulur, sonraki her değişiklik aynı kaydı günceller; hızlı art arda düzenleme kopya kayıt üretmez.
 - **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
-- **Kayıt listesi:** sunucu tarafında sayfalama ve ada göre arama; bütün bölgeleri tek GeoJSON dosyası olarak indirme.
+- **Kayıt listesi:** sunucu tarafında sayfalama ve ada göre arama.
+- **Dışa aktarma** (`E`): seçili bölgeyi, haritada görünenleri, listede süzülenleri ya da hepsini GeoJSON veya KML olarak indir. KML Google Earth'te ve Haritalarım'da doğrudan açılır. İki biçim de Pafta'ya geri aktarılabilir.
 - **GeoJSON ve KML içe aktarma:** dosyayı (`.geojson`, `.json` ya da Google Earth'ten `.kml`) sayfaya sürükleyip bırak ya da "İçe aktar" düğmesiyle (`I`) seç. Dosya önce sunucuda denenir, hiçbir şey yazılmaz. Nesneler haritada kesik çizgiyle önizlenir, reddedilecekler kırmızı görünür. Rapor hangi nesnenin neden reddedildiğini, uyarıları ve geçerli bölgelerin toplam alanını gösterir. Onaylayınca yazılır. Reddedilen nesne varsa ya dosyayı düzeltirsin ya da "reddedilenleri atla" seçeneğiyle yalnız geçerlileri eklersin.
 - **Adres arama:** OpenStreetMap Nominatim (isteğe bağlı Google Places). Seçilen yerin hangi bölgenin içinde olduğu, değilse en yakın bölgeye uzaklığı gösterilir.
 - **81 il:** şehir seçince harita oraya gider.
@@ -45,6 +46,7 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 | --- | --- | --- |
 | `GET` | `/api/v1/zones?page=1&limit=10&q=ad` | Sayfalı liste (`items`, `page`, `per_page`, `total`, `last_page`) |
 | `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (haritaya yüklemek için) |
+| `GET` | `/api/v1/zones/export?format=kml&ids=1,2` | GeoJSON ya da KML dosyası olarak indirme; aşağıya bak |
 | `GET` | `/api/v1/zones/{id}` | Tek bölge |
 | `POST` | `/api/v1/zones` | Yeni bölge (`201`) |
 | `POST` | `/api/v1/zones/import` | GeoJSON ya da KML dosyasından toplu ekleme (`201`); aşağıya bak |
@@ -78,7 +80,7 @@ curl -X POST 'https://pafta.execore.cloud/api/v1/zones/import?dry_run=1' \
 | `dry_run=1` | Yalnız denetler, hiçbir şey yazmaz. Yanıtta hangi bölgelerin ekleneceği ve alanları döner (`200`). |
 | `on_error=skip` | Geçersiz nesneler atlanır, geçerliler yazılır. Varsayılan `reject`: tek bir geçersiz nesne varsa hiçbir şey yazılmaz (`422 import_invalid`). |
 
-- **Eşleme:** ad `name`/`ad`/`title` özelliğinden, etiketler `tags` özelliğinden (dizi ya da virgüllü metin) alınır. Stil Pafta'nın `style` nesnesinden ya da simplestyle alanlarından (`fill`, `stroke`, `stroke-width`, `fill-opacity`, `stroke-opacity`) okunur. Kalan özellikler ve nesnenin `id` değeri `meta` içine (`kaynak_id`) yazılır. Pafta'nın "GeoJSON indir" çıktısı olduğu gibi geri alınabilir.
+- **Eşleme:** ad `name`/`ad`/`title` özelliğinden, etiketler `tags` özelliğinden (dizi ya da virgüllü metin) alınır. Stil Pafta'nın `style` nesnesinden ya da simplestyle alanlarından (`fill`, `stroke`, `stroke-width`, `fill-opacity`, `stroke-opacity`) okunur. Kalan özellikler ve nesnenin `id` değeri `meta` içine (`kaynak_id`) yazılır. Pafta'nın dışa aktarma çıktısı (GeoJSON ya da KML) olduğu gibi geri alınabilir.
 - **Alan:** sunucuda hesaplanır, dosyadaki `area_m2` yok sayılır. Arayüzle aynı formül kullanılır (Turf.js, küresel alan).
 - **Geçerlilik:** kendini kesen, kendine değen ya da üst üste binen kenarlar, doğru üzerinde kalan (alanı sıfır) halkalar reddedilir. Rapor hangi nesnenin neden reddedildiğini sırasıyla (`index`) söyler.
 - **Uyarılar:** yükseklik değerleri atılır. Geçersiz stil varsayılan stille, 8 KB'yi aşan ek özellikler saklanmadan geçilir. Bunlar nesneyi reddettirmez, raporda uyarı olarak görünür.
@@ -100,6 +102,27 @@ curl -X POST 'https://pafta.execore.cloud/api/v1/zones/import?dry_run=1' \
 - Stil Placemark'ın kendi `Style`'ından ya da `styleUrl`'in gösterdiği `Style`/`StyleMap` (normal) tanımından okunur. KML renkleri (`aabbggrr`) dolgu/çizgi rengine ve saydamlığa çevrilir; `<fill>0</fill>` saydam dolgu demektir.
 - Kapanmamış halkalar kapatılır ve uyarı verilir.
 - Güvenlik: `DOCTYPE` ya da `ENTITY` içeren belge ayrıştırılmadan reddedilir (XXE ve varlık şişirme saldırılarına karşı). Ayrıştırıcı ağa çıkmaz. KMZ desteklenmez; arşivi açıp içindeki `doc.kml`'yi yükle.
+
+### Dışa aktarma
+
+`GET /api/v1/zones/export` bölgeleri dosya olarak indirir (`Content-Disposition: attachment`). Tek bölgede dosya adı bölgenin adından türetilir (`kuzey-tarla.kml`), birden çoğunda `pafta-YYYY-AA-GG`.
+
+```bash
+curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,36.8,30.8,36.95'
+```
+
+| Sorgu | Etkisi |
+| --- | --- |
+| `format=geojson` \| `kml` | Dosya biçimi (varsayılan `geojson`) |
+| `ids=1,2,3` | Yalnız bu bölgeler (en çok 1000) |
+| `q=ad` | Adında bu metin geçenler |
+| `bbox=batı,güney,doğu,kuzey` | Sınır kutusu bu alanla kesişenler (arayüzde "haritada görünenler") |
+
+- Süzgeçler birlikte verilebilir, hepsi sağlanmalıdır. Hiçbiri yoksa bütün bölgeler gelir. Eşleşen yoksa `404`.
+- Bir dosyada en çok 5000 bölge. Fazlası varsa `X-Pafta-Truncated: 1` başlığı gelir; `X-Pafta-Count` dosyadaki bölge sayısıdır.
+- **GeoJSON:** ad, etiketler, alan, Pafta'nın `style` nesnesi ve başka araçlar için simplestyle alanları (`fill`, `stroke`, `stroke-width`, `fill-opacity`, `stroke-opacity`). `meta` alanları düz özellik olarak yazılır, nesnenin `id`'si bölge kimliğidir.
+- **KML:** her bölgeye bir `Style` (renkler `aabbggrr`), `Placemark` kimliği `pafta-<kimlik>`. Etiketler, alan ve `meta` alanları `ExtendedData`'da; MultiPolygon, `MultiGeometry` olur, delikler `innerBoundaryIs` olarak korunur.
+- Gidiş-dönüş testleri (`tests/ExportTest.php`), dışa aktarılan dosyanın içe aktarıldığında aynı adı, etiketleri, stili ve geometriyi verdiğini denetler.
 
 ```json
 {

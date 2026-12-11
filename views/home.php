@@ -134,7 +134,7 @@ $asset = static function (string $path): string {
           <h2 id="liste-baslik">Kayıtlı bölgeler <span id="liste-sayi" class="sayi"></span></h2>
           <div class="liste-dugme">
             <button type="button" class="kucuk" id="ice-aktar" title="GeoJSON ya da KML dosyasından bölge ekle (I); dosyayı sayfaya sürükleyip de bırakabilirsin"><svg class="ik" aria-hidden="true"><use href="#i-upload"/></svg> İçe aktar</button>
-            <button type="button" class="kucuk" id="indir" title="Bütün bölgeleri GeoJSON olarak indir"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> GeoJSON</button>
+            <button type="button" class="kucuk" id="indir" title="Seçili bölgeyi, haritada görünenleri ya da hepsini GeoJSON veya KML olarak indir (E)"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> Dışa aktar</button>
           </div>
           <input type="file" id="dosya" accept=".geojson,.json,.kml,application/geo+json,application/json,application/vnd.google-earth.kml+xml" hidden>
         </div>
@@ -169,12 +169,36 @@ $asset = static function (string $path): string {
           <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
           <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
+          <tr><td><kbd>E</kbd></td><td>Dışa aktar: seçili bölge, haritada görünenler ya da hepsi (GeoJSON, KML)</td></tr>
           <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
         </tbody>
       </table>
       <p class="not">Veriler <a href="/api/v1/zones">JSON API</a> üzerinden de okunabilir. Harita © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları.</p>
       <div class="pencere-dugme"><button value="kapat" class="ana">Tamam</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="disa" class="disa" aria-labelledby="disa-baslik">
+    <form method="dialog">
+      <h2 id="disa-baslik">Dışa aktar</h2>
+      <fieldset class="disa-secim">
+        <legend>Hangi bölgeler?</legend>
+        <label><input type="radio" name="kapsam" value="secili"> <span>Seçili bölge</span> <b id="disa-secili"></b></label>
+        <label><input type="radio" name="kapsam" value="gorunen"> <span>Haritada görünenler</span> <b id="disa-gorunen"></b></label>
+        <label><input type="radio" name="kapsam" value="suzulen"> <span>Listede süzülenler</span> <b id="disa-suzulen"></b></label>
+        <label><input type="radio" name="kapsam" value="hepsi"> <span>Hepsi</span> <b id="disa-hepsi"></b></label>
+      </fieldset>
+      <fieldset class="disa-secim">
+        <legend>Biçim</legend>
+        <label><input type="radio" name="bicim" value="geojson" checked> <span>GeoJSON</span> <small>web haritaları, QGIS</small></label>
+        <label><input type="radio" name="bicim" value="kml"> <span>KML</span> <small>Google Earth, Google Haritalarım</small></label>
+      </fieldset>
+      <p class="aktar-not" id="disa-not"></p>
+      <div class="pencere-dugme">
+        <button value="iptal">Vazgeç</button>
+        <button value="indir" id="disa-indir" class="ana">İndir</button>
+      </div>
     </form>
   </dialog>
 

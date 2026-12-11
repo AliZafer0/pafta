@@ -99,6 +99,19 @@ final class ImportApiTest extends TestCase
         return [(int) ($m[1] ?? 0), json_decode((string) $raw, true)];
     }
 
+    /** @return array{0: int, 1: array<string, string>, 2: string} */
+    private static function get(string $path): array
+    {
+        $raw = file_get_contents(self::$base . $path, false, stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 20]]));
+        preg_match('#^HTTP/\S+ (\d{3})#', $http_response_header[0] ?? '', $m);
+        $headers = [];
+        foreach (array_slice($http_response_header, 1) as $h) {
+            [$k, $v] = array_map('trim', explode(':', $h, 2)) + [1 => ''];
+            $headers[strtolower($k)] = $v;
+        }
+        return [(int) ($m[1] ?? 0), $headers, (string) $raw];
+    }
+
     private static function square(float $x, float $y, string $name = 'K'): array
     {
         $d = 0.01;
@@ -166,6 +179,45 @@ final class ImportApiTest extends TestCase
         [$status, $json] = self::post('/api/v1/zones/import', '<?xml version="1.0"?><!DOCTYPE kml [<!ENTITY x "y">]><kml/>', $type);
         self::assertSame(422, $status);
         self::assertSame('invalid_kml', $json['error']);
+    }
+
+    public function testExportsSelectionAsGeoJsonAndKml(): void
+    {
+        [, $json] = self::post('/api/v1/zones/import', self::fc(self::square(30, 37, 'Kuzey Tarla'), self::square(31, 37, 'Güney'), self::square(40, 39, 'Uzak')));
+        $ids = array_column($json['zones'], 'id');
+
+        [$status, $h, $body] = self::get('/api/v1/zones/export');
+        self::assertSame(200, $status, $body);
+        self::assertSame('3', $h['x-pafta-count']);
+        self::assertStringStartsWith('application/geo+json', $h['content-type']);
+        self::assertMatchesRegularExpression('/attachment; filename="pafta-\d{4}-\d{2}-\d{2}\.geojson"/', $h['content-disposition']);
+        self::assertCount(3, json_decode($body, true)['features']);
+
+        [$status, $h, $body] = self::get('/api/v1/zones/export?format=kml&ids=' . $ids[0]);
+        self::assertSame(200, $status, $body);
+        self::assertSame('attachment; filename="kuzey-tarla.kml"', $h['content-disposition']);
+        self::assertStringContainsString('<name>Kuzey Tarla</name>', $body);
+
+        // Haritada görünen alan: yalnız 30–32 boylamları
+        [$status, $h] = self::get('/api/v1/zones/export?bbox=29.5,36.5,32,37.5');
+        self::assertSame('2', $h['x-pafta-count']);
+        [$status, $h] = self::get('/api/v1/zones/export?q=uza&bbox=29.5,36.5,41,40');
+        self::assertSame('1', $h['x-pafta-count']);
+
+        // Dışa aktarılan KML geri alınabilir
+        [, , $kml] = self::get('/api/v1/zones/export?format=kml');
+        [$status, $json] = self::post('/api/v1/zones/import?dry_run=1', $kml, ['Content-Type' => 'application/vnd.google-earth.kml+xml']);
+        self::assertSame(200, $status);
+        self::assertSame(3, $json['would_import']);
+
+        [$status] = self::get('/api/v1/zones/export?bbox=10,10,5,5');
+        self::assertSame(400, $status);
+        [$status] = self::get('/api/v1/zones/export?ids=abc');
+        self::assertSame(400, $status);
+        [$status] = self::get('/api/v1/zones/export?format=shp');
+        self::assertSame(400, $status);
+        [$status] = self::get('/api/v1/zones/export?ids=999999');
+        self::assertSame(404, $status);
     }
 
     public function testZoneLimitIsAllOrNothing(): void

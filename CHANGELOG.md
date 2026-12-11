@@ -11,6 +11,8 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 - Çokgen geçerlilik denetimi (`Geo\Validity`): kesişen, kendine değen ya da üst üste binen kenarları ve alanı sıfır halkaları bulur. Kenarlar ızgaraya dağıtıldığı için 10 000 noktalık bir halka da hızla denetlenir.
 - İçe aktarma arayüzü: dosya sürükle-bırak ya da seçme (`I`). Dosya önce `dry_run` ile denenir. Nesneler haritada kesik çizgiyle önizlenir, reddedilenler kırmızı görünür. Rapor penceresi nedenleri, uyarıları ve toplam alanı gösterir. Yazma ancak onaydan sonra yapılır; reddedilenleri atlama seçeneği vardır. Pencere masaüstünde sağda, telefonda altta açılır ve harita kalan alana sığdırılır.
 - KML içe aktarma: aynı uç `application/vnd.google-earth.kml+xml` gövdesini de alır (`Zones\KmlImport`). Polygon ve MultiGeometry, iç halkalar, ad, açıklama, ExtendedData, klasör adlarından etiket, Style/StyleMap renkleri (`aabbggrr`) çevrilir. Kapanmamış halkalar uyarıyla kapatılır. Arayüz `.kml` dosyasını da alır; önizleme sunucunun çevirdiği GeoJSON ile çizilir.
+- Dışa aktarma ucu `GET /api/v1/zones/export` (`Zones\Export`): GeoJSON ya da KML, `ids`, `q` ve `bbox` süzgeçleriyle; tek bölgede dosya adı bölgenin adından. KML'de her bölgenin stili, etiketleri ve ek alanları korunur. İki biçim de içe aktarmayla gidiş-dönüş testinden geçer.
+- Dışa aktarma penceresi (`E`): seçili bölge, haritada görünenler, listede süzülenler ya da hepsi; GeoJSON ya da KML. Eski "GeoJSON" düğmesi (yalnız tarayıcıdaki bölgeleri yazıyordu) bunun yerini aldı.
 - Veritabanlı uçtan uca testler (`tests/Integration`). CI bunları MariaDB servisiyle çalıştırır.
 
 ### Güvenlik

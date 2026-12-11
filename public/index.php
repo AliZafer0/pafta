@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Pafta\Config;
+use Pafta\Controllers\ExportController;
 use Pafta\Controllers\HomeController;
 use Pafta\Controllers\ImportController;
 use Pafta\Controllers\PlaceController;
@@ -23,6 +24,8 @@ $router = new Router();
 $router->get('/', [HomeController::class, 'index']);
 
 $router->get('/api/v1/zones', [ZoneController::class, 'index']);
+// export, {id}'den önce: yoksa "export" kimlik sanılır.
+$router->get('/api/v1/zones/export', [ExportController::class, 'download']);
 $router->get('/api/v1/zones/{id}', [ZoneController::class, 'show']);
 $router->post('/api/v1/zones', [ZoneController::class, 'store']);
 $router->post('/api/v1/zones/import', [ImportController::class, 'store']);
