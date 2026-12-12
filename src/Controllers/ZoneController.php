@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pafta\Controllers;
 
 use Pafta\Database;
+use Pafta\Geo\BoundingBox;
 use Pafta\Http\Json;
 use Pafta\Http\RateLimit;
 use Pafta\Http\SameOrigin;
@@ -22,6 +23,8 @@ final class ZoneController
     private const LIST_COLUMNS = 'id, name, area_m2, created_at, updated_at';
     private const FULL_COLUMNS = 'id, name, geometry_json, bbox_json, centroid_json, area_m2, tags_json, style_json, meta_json, created_at, updated_at';
     private const MAX_WITH_GEOMETRY = 1000;
+    /** Görünen alan isteğinde öntanımlı en çok bölge. */
+    private const BOX_LIMIT = 500;
     /** Aynı IP'den dakikada en çok bu kadar yazma (ekleme, güncelleme, silme). */
     private const WRITES_PER_MINUTE = 60;
 
@@ -34,10 +37,20 @@ final class ZoneController
 
     /**
      * GET /api/v1/zones?page=1&limit=10&q=ad
-     * GET /api/v1/zones?with=geometry  (haritaya yüklemek için; en yeni 1000 kayıt, geometrisiyle)
+     * GET /api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=500  (haritada görünen alan, geometrisiyle)
+     * GET /api/v1/zones?extent=1  (bütün bölgeleri kapsayan kutu ve sayı; ilk açılışta haritayı yerleştirmek için)
+     * GET /api/v1/zones?with=geometry  (eski biçim: en yeni 1000 kayıt, geometrisiyle)
      */
     public function index(): void
     {
+        if (isset($_GET['bbox'])) {
+            $this->inBox();
+            return;
+        }
+        if (isset($_GET['extent'])) {
+            $this->extent();
+            return;
+        }
         if (($_GET['with'] ?? '') === 'geometry') {
             $rows = $this->pdo
                 ->query('SELECT ' . self::FULL_COLUMNS . ' FROM zones ORDER BY id DESC LIMIT ' . self::MAX_WITH_GEOMETRY)
@@ -80,6 +93,49 @@ final class ZoneController
             'per_page' => $limit,
             'total' => $total,
             'last_page' => $last,
+        ]);
+    }
+
+    /**
+     * Sınır kutusu görünen alanla kesişen bölgeler (uzamsal dizinle). Büyükten küçüğe: sınıra takılınca
+     * haritada önce büyük bölgeler görünsün. `truncated` doğruysa alan daraltılmalı (yakınlaştırılmalı).
+     */
+    private function inBox(): void
+    {
+        $box = BoundingBox::parse($_GET['bbox'], true);
+        if ($box === null) {
+            Json::error(400, 'invalid_bbox', 'bbox: batı,güney,doğu,kuzey (WGS 84, güney < kuzey; batı > doğu ise 180. meridyeni aşar).');
+            return;
+        }
+        $limit = min(self::MAX_WITH_GEOMETRY, max(1, (int) ($_GET['limit'] ?? self::BOX_LIMIT)));
+        [$where, $args] = $box->where();
+        $stmt = $this->pdo->prepare('SELECT ' . self::FULL_COLUMNS . " FROM zones WHERE $where ORDER BY area_m2 DESC, id DESC LIMIT " . ($limit + 1));
+        $stmt->execute($args);
+        $rows = $stmt->fetchAll();
+        $truncated = count($rows) > $limit;
+        $rows = array_slice($rows, 0, $limit);
+        Json::send([
+            'items' => array_map([self::class, 'present'], $rows),
+            'count' => count($rows),
+            'truncated' => $truncated,
+            'bbox' => $box->boxes,
+        ]);
+    }
+
+    /** Bütün bölgelerin kapsadığı kutu: [batı, güney, doğu, kuzey] ya da bölge yoksa null. */
+    private function extent(): void
+    {
+        // bbox_geom ST_Envelope'tur: dış halkanın 1. noktası en küçük, 3. noktası en büyük köşe.
+        $row = $this->pdo->query(
+            'SELECT COUNT(*) AS n,
+                MIN(ST_X(ST_PointN(ST_ExteriorRing(bbox_geom), 1))) AS w, MIN(ST_Y(ST_PointN(ST_ExteriorRing(bbox_geom), 1))) AS s,
+                MAX(ST_X(ST_PointN(ST_ExteriorRing(bbox_geom), 3))) AS e, MAX(ST_Y(ST_PointN(ST_ExteriorRing(bbox_geom), 3))) AS n2
+             FROM zones'
+        )->fetch();
+        $n = (int) $row['n'];
+        Json::send([
+            'count' => $n,
+            'bbox' => $n && $row['w'] !== null ? array_map('floatval', [$row['w'], $row['s'], $row['e'], $row['n2']]) : null,
         ]);
     }
 

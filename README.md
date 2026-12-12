@@ -46,7 +46,9 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 | Yöntem | Yol | Açıklama |
 | --- | --- | --- |
 | `GET` | `/api/v1/zones?page=1&limit=10&q=ad` | Sayfalı liste (`items`, `page`, `per_page`, `total`, `last_page`) |
-| `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (haritaya yüklemek için) |
+| `GET` | `/api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=500` | Haritada görünen alan: sınır kutusu bu alanla kesişen bölgeler, geometrisiyle, büyükten küçüğe (`items`, `count`, `truncated`); aşağıya bak |
+| `GET` | `/api/v1/zones?extent=1` | Bütün bölgelerin kapsadığı kutu ve sayı (`bbox`, `count`) |
+| `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (eski biçim) |
 | `GET` | `/api/v1/zones/export?format=kml&ids=1,2` | GeoJSON ya da KML dosyası olarak indirme; aşağıya bak |
 | `GET` | `/api/v1/zones/{id}` | Tek bölge |
 | `POST` | `/api/v1/zones` | Yeni bölge (`201`) |
@@ -66,6 +68,19 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
   "meta": { "kaynak": "elle çizim" }
 }
 ```
+
+### Görünen alana göre yükleme
+
+Arayüz bölgeleri bir kerede değil, haritanın görünen alanına göre ister. Açılışta `extent=1` ile bütün bölgelerin kutusu alınır ve harita oraya yerleşir. Sonra her kaydırma ve yakınlaştırmada, görünen alanın biraz taşkını için `bbox` isteği gider. Gelen bölgeler haritada kalır. Tümü gelmiş (sınıra takılmamış) kutular hatırlanır, harita onların içinde kaldıkça yeni istek gitmez.
+
+```bash
+curl 'https://pafta.execore.cloud/api/v1/zones?bbox=30.5,36.8,30.8,36.95&limit=200'
+```
+
+- Sorgu `bbox_geom` sütununun uzamsal dizinini kullanır (`MBRIntersects`). Binlerce bölgede de yalnız görünenler okunur.
+- Sıra büyükten küçüğe: sınıra (`limit`, en çok 1000, öntanımlı 500) takılınca önce büyük bölgeler gelir. `truncated: true` ise arayüz yakınlaştırmayı önerir.
+- `batı > doğu` olan kutu 180. meridyeni aşar ve iki kutuya bölünür (Pasifik'te kaydırılmış harita). Arayüz sonsuz kayan haritanın boylamını −180…180 aralığına sarar.
+- Sayılar yalnız ondalık yazılabilir (`1e1`, `0x10`, `NaN` geçmez). Geçersiz kutu `400 invalid_bbox` döner. Aynı kural dışa aktarmadaki `bbox` için de geçerlidir.
 
 ### GeoJSON içe aktarma
 

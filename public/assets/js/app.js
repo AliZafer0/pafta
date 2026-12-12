@@ -555,18 +555,64 @@
     select(z.id, { focus: true });
   });
 
-  async function loadZones({ fit = true } = {}) {
+  // ---------- Görünen alana göre yükleme ----------
+  // Bölgeler bir kerede değil, haritanın görünen alanına (biraz taşkın) göre istenir: GET /api/v1/zones?bbox=…
+  // Sınırına takılmadan tümü gelmiş kutular hatırlanır; harita onların içinde kaldıkça yeni istek gitmez.
+  const VIEW_LIMIT = 500;
+  const view = { busy: false, again: false, boxes: [], truncated: false };
+  const r5 = (v) => Math.round(v * 1e5) / 1e5;
+  function viewBox(pad = 0.3) {
+    const b = map.getBounds().pad(pad);
+    const s = Math.max(-90, b.getSouth());
+    const n = Math.min(90, b.getNorth());
+    const width = b.getEast() - b.getWest();
+    if (width >= 360) return [-180, r5(s), 180, r5(n)];
+    // sonsuz kayan haritada boylamı −180…180'e sar; doğu 180'i aşarsa kutu meridyeni aşar (batı > doğu)
+    const w = ((((b.getWest() + 180) % 360) + 360) % 360) - 180;
+    let e = w + width;
+    if (e > 180) e -= 360;
+    return [r5(w), r5(s), r5(e), r5(n)];
+  }
+  const inside = (a, b) => a[0] <= a[2] && b[0] <= b[2] && a[0] >= b[0] && a[2] <= b[2] && a[1] >= b[1] && a[3] <= b[3];
+  async function loadView({ force = false } = {}) {
+    if (view.busy) return void (view.again = true);
+    // görünen alan daha önce taşkınıyla yüklenmiş bir kutunun içindeyse istek gerekmez
+    if (!force && view.boxes.some((b) => inside(viewBox(0), b))) return;
+    const box = viewBox();
+    view.busy = true;
     try {
-      const data = await api('/api/v1/zones?with=geometry');
-      for (const row of data.items.slice().reverse()) {
+      const data = await api(`/api/v1/zones?bbox=${box.join(',')}&limit=${VIEW_LIMIT}`);
+      for (const row of data.items) {
+        if (findByDbId(row.id)) continue;
         const layer = layerFromGeometry(row.geometry);
         if (layer) addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id });
       }
-      if (fit && zones.size) map.fitBounds(layerGroup.getBounds(), { padding: [50, 50], maxZoom: 15, animate: false });
+      if (!data.truncated) view.boxes = [...view.boxes.filter((b) => !inside(b, box)), box].slice(-20);
+      if (data.truncated && !view.truncated) toast(`Bu alanda çok bölge var: en büyük ${num(VIEW_LIMIT)} tanesi gösteriliyor. Yakınlaştırınca ötekiler de gelir.`);
+      view.truncated = data.truncated;
     } catch (err) {
       toast(`Bölgeler yüklenemedi: ${err.message}`);
     }
+    view.busy = false;
     refreshFrame();
+    if (view.again) {
+      view.again = false;
+      loadView();
+    }
+  }
+  map.on('moveend', debounce(() => loadView(), 250));
+
+  async function loadZones({ fit = true } = {}) {
+    view.boxes = [];
+    if (fit) {
+      try {
+        const ex = await api('/api/v1/zones?extent=1');
+        if (ex.bbox) map.fitBounds([[ex.bbox[1], ex.bbox[0]], [ex.bbox[3], ex.bbox[2]]], { padding: [50, 50], maxZoom: 15, animate: false });
+      } catch (err) {
+        toast(`Bölgeler yüklenemedi: ${err.message}`);
+      }
+    }
+    await loadView({ force: true });
   }
 
   // ---------- Dışa aktarma ----------
@@ -820,11 +866,11 @@
       renderImport();
       return importError(res.data.message || `İçe aktarılamadı (HTTP ${res.status}).`);
     }
-    const ids = new Set((res.data.zones || []).map((z) => z.id));
+    // Önizlemenin kapsamı: yeni bölgeler oraya yerleşecek; harita oraya gidince görünen alan yüklemesi getirir.
+    const target = importState.preview?.getBounds?.();
     importDialog.close('eklendi');
+    if (target?.isValid()) map.fitBounds(target, { padding: [50, 50], maxZoom: 16, animate: false });
     await reloadZones();
-    const fresh = [...zones.values()].filter((z) => ids.has(z.dbId));
-    if (fresh.length) map.fitBounds(L.featureGroup(fresh.map((z) => z.layer)).getBounds(), { padding: [50, 50], maxZoom: 16, animate: !reduceMotion });
     list.page = 1;
     loadList();
     toast(`${plural(res.data.imported, 'bölge')} eklendi.`);

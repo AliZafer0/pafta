@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pafta\Controllers;
 
 use Pafta\Database;
+use Pafta\Geo\BoundingBox;
 use Pafta\Http\Json;
 use Pafta\Http\RateLimit;
 use Pafta\Zones\Export;
@@ -17,7 +18,7 @@ use Pafta\Zones\Export;
  * - `excel=1`    CSV'yi Türkçe Excel biçiminde yaz (noktalı virgül, virgül ondalık, BOM)
  * - `ids=1,2,3`  yalnız bu bölgeler (en çok 1000)
  * - `q=ad`       adında bu metin geçenler
- * - `bbox=batı,güney,doğu,kuzey`  sınır kutusu bu alanla kesişenler (haritada görünenler)
+ * - `bbox=batı,güney,doğu,kuzey`  sınır kutusu bu alanla kesişenler (haritada görünenler; 180. meridyeni aşabilir)
  * Süzgeçler birlikte verilebilir (VE). Hiçbiri yoksa hepsi. Eşleşen yoksa 404.
  */
 final class ExportController
@@ -66,15 +67,14 @@ final class ExportController
             }
         }
         if (isset($_GET['bbox'])) {
-            $b = is_string($_GET['bbox']) ? array_map('trim', explode(',', $_GET['bbox'])) : [];
-            $ok = count($b) === 4 && array_filter($b, 'is_numeric') === $b;
-            [$w, $s, $e, $n] = $ok ? array_map('floatval', $b) : [0, 0, 0, 0];
-            if (!$ok || $w < -180 || $e > 180 || $s < -90 || $n > 90 || $w >= $e || $s >= $n) {
-                Json::error(400, 'invalid_bbox', 'bbox: batı,güney,doğu,kuzey (WGS 84, batı < doğu, güney < kuzey).');
+            $box = BoundingBox::parse($_GET['bbox'], true);
+            if ($box === null) {
+                Json::error(400, 'invalid_bbox', 'bbox: batı,güney,doğu,kuzey (WGS 84, güney < kuzey; batı > doğu ise 180. meridyeni aşar).');
                 return;
             }
-            $where[] = 'MBRIntersects(bbox_geom, ST_GeomFromText(:box, 4326))';
-            $args[':box'] = sprintf('POLYGON((%1$F %2$F, %3$F %2$F, %3$F %4$F, %1$F %4$F, %1$F %2$F))', $w, $s, $e, $n);
+            [$cond, $boxArgs] = $box->where();
+            $where[] = $cond;
+            $args += $boxArgs;
         }
 
         $sql = 'SELECT ' . ($format === 'csv' ? self::CSV_COLUMNS : self::COLUMNS) . ' FROM zones'

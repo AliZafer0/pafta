@@ -248,6 +248,48 @@ final class ImportApiTest extends TestCase
         self::assertStringStartsWith("\u{FEFF}kimlik;ad;", $body);
     }
 
+    public function testLoadsZonesInViewport(): void
+    {
+        [$status] = self::post('/api/v1/zones/import', self::fc(self::square(30, 37, 'Bir'), self::square(31, 37, 'İki'), self::square(179.985, 0, 'Meridyen')));
+        self::assertSame(201, $status);
+        $get = static function (string $q): array {
+            [$st, , $raw] = self::get("/api/v1/zones?$q");
+            return [$st, json_decode($raw, true)];
+        };
+
+        [$st, $json] = $get('bbox=29.9,36.9,30.5,37.5');
+        self::assertSame(200, $st);
+        self::assertSame(['Bir'], array_column($json['items'], 'name'));
+        self::assertFalse($json['truncated']);
+        self::assertSame('Polygon', $json['items'][0]['geometry']['type'], 'geometri de gelmeli');
+
+        // 180. meridyeni aşan görünüm: batı > doğu
+        [, $json] = $get('bbox=170,-1,-170,1');
+        self::assertSame(['Meridyen'], array_column($json['items'], 'name'));
+        self::assertCount(2, $json['bbox']);
+
+        // sınır: büyükten küçüğe, kalanı için truncated
+        [, $json] = $get('bbox=-180,-90,180,90&limit=2');
+        self::assertCount(2, $json['items']);
+        self::assertTrue($json['truncated']);
+
+        [, $json] = $get('extent=1');
+        self::assertSame(3, $json['count']);
+        self::assertEqualsWithDelta([30, 0, 179.995, 37.01], $json['bbox'], 1e-6);
+
+        foreach (['1,2,3', '30,37,31,36', 'a,b,c,d', '1e1,0,20,10', '-190,0,10,10', '0,0,0,10'] as $bad) {
+            [$st, $json] = $get('bbox=' . rawurlencode($bad));
+            self::assertSame(400, $st, $bad);
+            self::assertSame('invalid_bbox', $json['error']);
+        }
+    }
+
+    public function testExtentOfEmptyTableIsNull(): void
+    {
+        [, , $raw] = self::get('/api/v1/zones?extent=1');
+        self::assertSame(['count' => 0, 'bbox' => null], json_decode($raw, true));
+    }
+
     public function testZoneLimitIsAllOrNothing(): void
     {
         $features = [];

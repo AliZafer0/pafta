@@ -6,6 +6,8 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Eklendi
 
+- Görünen alana göre yükleme: `GET /api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=…` sınır kutusu görünen alanla kesişen bölgeleri geometrisiyle, uzamsal dizinle ve büyükten küçüğe döner (`truncated` ile). `GET /api/v1/zones?extent=1` bütün bölgelerin kutusunu verir. Arayüz açılışta bu kutuya yerleşir, sonra kaydırdıkça yalnız görünen alanı ister ve tümü gelmiş alanları yeniden istemez. 180. meridyeni aşan kutu iki kutuya bölünür.
+- `Geo\BoundingBox`: kutu ayrıştırma (yalnız ondalık sayılar, aralık denetimi, meridyen aşımı) ve SQL koşulu; liste ve dışa aktarma ortak kullanır.
 - GeoJSON içe aktarma ucu `POST /api/v1/zones/import`. FeatureCollection, Feature ya da çıplak Polygon/MultiPolygon alır. `dry_run=1` ile yalnız denetler. Varsayılan hep ya da hiç kuralıyla çalışır, `on_error=skip` verilirse geçersiz nesneler atlanır. Rapor her nesnenin sırasını ve reddedilme nedenini verir.
 - Sunucuda küresel alan hesabı (`Geo\Area`, Turf.js ile aynı formül). İçe aktarılan bölgelerin alanı dosyadan alınmaz, burada hesaplanır.
 - Çokgen geçerlilik denetimi (`Geo\Validity`): kesişen, kendine değen ya da üst üste binen kenarları ve alanı sıfır halkaları bulur. Kenarlar ızgaraya dağıtıldığı için 10 000 noktalık bir halka da hızla denetlenir.
