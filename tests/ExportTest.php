@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pafta\Tests;
 
+use Pafta\Geo\Length;
 use Pafta\Zones\Export;
 use Pafta\Zones\GeoJsonImport;
 use Pafta\Zones\KmlImport;
@@ -106,5 +107,84 @@ final class ExportTest extends TestCase
         $xml = Export::kml([$z]);
         self::assertStringContainsString('<name>abc</name>', $xml);
         self::assertNotFalse(simplexml_load_string($xml));
+    }
+
+    /** @return list<list<string>> */
+    private static function readCsv(string $csv, string $sep): array
+    {
+        $h = fopen('php://memory', 'r+');
+        fwrite($h, $csv);
+        rewind($h);
+        $rows = [];
+        while (($r = fgetcsv($h, null, $sep, '"', '')) !== false) {
+            $rows[] = $r;
+        }
+        fclose($h);
+
+        return $rows;
+    }
+
+    public function testCsvAlanRaporu(): void
+    {
+        $zones = self::zones();
+        $zones[0]['centroid'] = ['type' => 'Point', 'coordinates' => [30.7046, 36.9035]];
+        $zones[0]['created_at'] = '2026-12-12 09:30:00';
+        $csv = Export::csv($zones);
+        self::assertStringEndsWith("\r\n", $csv);
+        self::assertStringStartsNotWith("\u{FEFF}", $csv);
+        $rows = self::readCsv($csv, ',');
+        self::assertSame(Export::CSV_COLUMNS, $rows[0]);
+        self::assertCount(3, $rows);
+        $r = array_combine(Export::CSV_COLUMNS, $rows[1]);
+        self::assertSame('7', $r['kimlik']);
+        self::assertSame('Liman <&> "rıhtım"', $r['ad']);
+        self::assertSame('deniz, liman', $r['etiketler']);
+        self::assertSame('495453.31', $r['alan_m2']);
+        self::assertSame('495.4533', $r['alan_donum']);
+        self::assertSame('49.5453', $r['alan_hektar']);
+        self::assertSame('0.495453', $r['alan_km2']);
+        self::assertSame('1', $r['parca']);
+        self::assertSame('1', $r['delik']);
+        self::assertSame('36.9035', $r['merkez_enlem']);
+        self::assertSame('30.7046', $r['merkez_boylam']);
+        self::assertSame('2026-12-12T09:30:00Z', $r['olusturuldu']);
+        self::assertSame('', $r['guncellendi']);
+        // Çevre: dış halka + delik; 0,01° kenarlı üçgen ~1,1 km kenar, toplam birkaç km
+        self::assertGreaterThan(3000, (float) $r['cevre_m']);
+        self::assertLessThan(5000, (float) $r['cevre_m']);
+        $r2 = array_combine(Export::CSV_COLUMNS, $rows[2]);
+        self::assertSame('2', $r2['parca']);
+        self::assertSame('', $r2['merkez_enlem'], 'merkez yoksa boş');
+    }
+
+    public function testCsvExcelBicimi(): void
+    {
+        $csv = Export::csv(self::zones(), true);
+        self::assertStringStartsWith("\u{FEFF}kimlik;ad;", $csv);
+        $rows = self::readCsv(substr($csv, 3), ';');
+        $r = array_combine(Export::CSV_COLUMNS, $rows[1]);
+        self::assertSame('495453,31', $r['alan_m2']);
+        self::assertSame('49,5453', $r['alan_hektar']);
+        self::assertSame('deniz, liman', $r['etiketler'], 'virgüllü metin ayraç değil');
+    }
+
+    public function testCsvFormulEnjeksiyonuEtkisiz(): void
+    {
+        $zones = self::zones();
+        $zones[0]['name'] = '=HYPERLINK("http://kotu.example","tıkla")';
+        $zones[0]['tags'] = ['@SUM(1+1)', 'normal'];
+        $zones[1]['name'] = "-2+3\x07";
+        $rows = self::readCsv(Export::csv($zones), ',');
+        self::assertSame('\'=HYPERLINK("http://kotu.example","tıkla")', $rows[1][1]);
+        self::assertSame('\'@SUM(1+1), normal', $rows[1][2]);
+        self::assertSame('\'-2+3', $rows[2][1], 'denetim karakteri de atılır');
+    }
+
+    public function testCevreHaversine(): void
+    {
+        // Ekvatorda 1° boylam = 2πR/360 ≈ 111 319,49 m (R = 6 378 137)
+        self::assertEqualsWithDelta(111319.49, Length::between([0, 0], [1, 0]), 0.01);
+        $kare = ['type' => 'Polygon', 'coordinates' => [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]];
+        self::assertEqualsWithDelta(4 * 111319.49, Length::perimeter($kare), 400, 'kuzey kenarı biraz kısa');
     }
 }

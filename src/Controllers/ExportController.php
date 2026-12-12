@@ -10,10 +10,11 @@ use Pafta\Http\RateLimit;
 use Pafta\Zones\Export;
 
 /**
- * GET /api/v1/zones/export — bölgeleri GeoJSON ya da KML dosyası olarak indirir.
+ * GET /api/v1/zones/export — bölgeleri GeoJSON ya da KML dosyası ya da CSV alan raporu olarak indirir.
  *
  * Sorgu:
- * - `format=geojson|kml` (varsayılan geojson)
+ * - `format=geojson|kml|csv` (varsayılan geojson)
+ * - `excel=1`    CSV'yi Türkçe Excel biçiminde yaz (noktalı virgül, virgül ondalık, BOM)
  * - `ids=1,2,3`  yalnız bu bölgeler (en çok 1000)
  * - `q=ad`       adında bu metin geçenler
  * - `bbox=batı,güney,doğu,kuzey`  sınır kutusu bu alanla kesişenler (haritada görünenler)
@@ -26,6 +27,7 @@ final class ExportController
     private const MAX_IDS = 1000;
     private const REQUESTS_PER_MINUTE = 30;
     private const COLUMNS = 'id, name, geometry_json, area_m2, tags_json, style_json, meta_json';
+    private const CSV_COLUMNS = 'id, name, geometry_json, area_m2, tags_json, centroid_json, created_at, updated_at';
 
     public function download(): void
     {
@@ -33,8 +35,8 @@ final class ExportController
             return;
         }
         $format = $_GET['format'] ?? 'geojson';
-        if (!in_array($format, ['geojson', 'kml'], true)) {
-            Json::error(400, 'invalid_parameter', 'format geojson ya da kml olmalı.');
+        if (!in_array($format, ['geojson', 'kml', 'csv'], true)) {
+            Json::error(400, 'invalid_parameter', 'format geojson, kml ya da csv olmalı.');
             return;
         }
 
@@ -75,7 +77,7 @@ final class ExportController
             $args[':box'] = sprintf('POLYGON((%1$F %2$F, %3$F %2$F, %3$F %4$F, %1$F %4$F, %1$F %2$F))', $w, $s, $e, $n);
         }
 
-        $sql = 'SELECT ' . self::COLUMNS . ' FROM zones'
+        $sql = 'SELECT ' . ($format === 'csv' ? self::CSV_COLUMNS : self::COLUMNS) . ' FROM zones'
             . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
             . ' ORDER BY id LIMIT ' . (self::MAX_ZONES + 1);
         $stmt = Database::connection()->prepare($sql);
@@ -95,6 +97,15 @@ final class ExportController
         header('X-Pafta-Count: ' . count($zones));
         if ($truncated) {
             header('X-Pafta-Truncated: 1');
+        }
+        if ($format === 'csv') {
+            $excel = ($_GET['excel'] ?? '') === '1';
+            $total = array_sum(array_map(static fn ($z) => (float) ($z['area_m2'] ?? 0), $zones));
+            header('X-Pafta-Total-Area-M2: ' . round($total, 2));
+            header('Content-Type: text/csv; charset=utf-8' . ($excel ? '' : '; header=present'));
+            header(sprintf('Content-Disposition: attachment; filename="%s"', Export::filename($base . '-alan-raporu', 'csv')));
+            echo Export::csv($zones, $excel);
+            return;
         }
         if ($format === 'kml') {
             $name = Export::filename($base, 'kml');

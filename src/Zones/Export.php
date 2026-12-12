@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Pafta\Zones;
 
+use Pafta\Geo\Area;
+use Pafta\Geo\Length;
+
 /**
  * Bölgeleri GeoJSON ya da KML belgesine yazar. Girdi, ZoneController::present() biçimindeki satırlardır.
  *
@@ -12,6 +15,7 @@ namespace Pafta\Zones;
  *   `stroke-width`, `fill-opacity`, `stroke-opacity`); `meta` alanları düz özellik olarak. Nesne `id`'si bölge kimliği.
  * - KML: her bölgeye bir Style (renkler aabbggrr), Placemark `id`'si `pafta-<kimlik>`. Etiketler, alan ve
  *   meta alanları ExtendedData'da. MultiPolygon, MultiGeometry olur.
+ * - CSV: alan raporu (tablo). Geri aktarılamaz; geometri yazılmaz, ölçüler yazılır.
  */
 final class Export
 {
@@ -116,6 +120,84 @@ final class Export
         $out[] = '</Document>';
         $out[] = '</kml>';
         return implode("\n", $out) . "\n";
+    }
+
+    /** CSV alan raporunun sütunları (ilk satır). */
+    public const CSV_COLUMNS = [
+        'kimlik', 'ad', 'etiketler', 'alan_m2', 'alan_donum', 'alan_hektar', 'alan_km2', 'cevre_m',
+        'parca', 'delik', 'merkez_enlem', 'merkez_boylam', 'olusturuldu', 'guncellendi',
+    ];
+
+    /**
+     * Bölgelerin alan raporu (CSV). Her satır bir bölge; son satır yazılmaz, toplam başlıkta döner.
+     *
+     * - Standart (RFC 4180): virgül ayraç, nokta ondalık, UTF-8, CRLF satır sonu.
+     * - `$excel`: Türkçe Excel'in doğrudan açtığı biçim: noktalı virgül ayraç, virgül ondalık, UTF-8 BOM.
+     * - Dönüm 1000 m² (Türkiye'deki yeni dönüm / dekar). Alan kayıttaki `area_m2`'dir; yoksa geometriden hesaplanır.
+     * - Hücre `=`, `+`, `-`, `@`, sekme ya da satır başıyla başlıyorsa başına `'` konur: elektronik tablo
+     *   adı formül sanıp çalıştırmasın (CSV enjeksiyonu). Yalnız metin sütunlarında; sayılar dokunulmaz.
+     *
+     * @param list<array<string, mixed>> $zones
+     */
+    public static function csv(array $zones, bool $excel = false): string
+    {
+        $sep = $excel ? ';' : ',';
+        $lines = [self::csvLine(self::CSV_COLUMNS, $sep)];
+        foreach ($zones as $z) {
+            $g = $z['geometry'];
+            $polygons = $g['type'] === 'MultiPolygon' ? $g['coordinates'] : [$g['coordinates']];
+            $holes = array_sum(array_map(static fn ($rings) => max(0, count($rings) - 1), $polygons));
+            $area = isset($z['area_m2']) ? (float) $z['area_m2'] : Area::of($g);
+            $c = $z['centroid']['coordinates'] ?? null;
+            $num = static fn (?float $v, int $d) => $v === null ? '' : ($excel ? str_replace('.', ',', self::num($v, $d)) : self::num($v, $d));
+            $lines[] = self::csvLine([
+                (string) $z['id'],
+                self::cell((string) $z['name']),
+                self::cell(implode(', ', $z['tags'] ?? [])),
+                $num($area, 2),
+                $num($area / 1000, 4),
+                $num($area / 10000, 4),
+                $num($area / 1e6, 6),
+                $num(Length::perimeter($g), 2),
+                (string) count($polygons),
+                (string) $holes,
+                $num(is_array($c) ? (float) $c[1] : null, 7),
+                $num(is_array($c) ? (float) $c[0] : null, 7),
+                self::time($z['created_at'] ?? null),
+                self::time($z['updated_at'] ?? null),
+            ], $sep);
+        }
+
+        return ($excel ? "\u{FEFF}" : '') . implode("\r\n", $lines) . "\r\n";
+    }
+
+    /** @param list<string> $cells */
+    private static function csvLine(array $cells, string $sep): string
+    {
+        return implode($sep, array_map(static function (string $v) use ($sep): string {
+            return strpbrk($v, $sep . "\"\r\n") !== false || str_starts_with($v, ' ') || str_ends_with($v, ' ')
+                ? '"' . str_replace('"', '""', $v) . '"'
+                : $v;
+        }, $cells));
+    }
+
+    /** Metin hücresi: denetim karakterleri atılır, formül gibi başlıyorsa etkisizleştirilir. */
+    private static function cell(string $v): string
+    {
+        $v = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $v);
+
+        return $v !== '' && str_contains("=+-@\t\r", $v[0]) ? "'" . $v : $v;
+    }
+
+    /** Veritabanı zamanı (UTC) → ISO 8601. */
+    private static function time(mixed $v): string
+    {
+        if (!is_string($v) || $v === '') {
+            return '';
+        }
+        $t = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $v, new \DateTimeZone('UTC'));
+
+        return $t ? $t->format('Y-m-d\TH:i:s\Z') : '';
     }
 
     /** '#rrggbb' ve saydamlık → KML 'aabbggrr'. */

@@ -29,6 +29,7 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 - **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
 - **Kayıt listesi:** sunucu tarafında sayfalama ve ada göre arama.
 - **Dışa aktarma** (`E`): seçili bölgeyi, haritada görünenleri, listede süzülenleri ya da hepsini GeoJSON veya KML olarak indir. KML Google Earth'te ve Haritalarım'da doğrudan açılır. İki biçim de Pafta'ya geri aktarılabilir.
+- **Alan raporu:** aynı pencereden CSV tablo: her bölge için alan (m², dönüm, hektar, km²), çevre, parça ve delik sayısı, merkez ve tarihler. Türkçe Excel'in çift tıklayınca açtığı biçimde ya da standart CSV olarak.
 - **GeoJSON ve KML içe aktarma:** dosyayı (`.geojson`, `.json` ya da Google Earth'ten `.kml`) sayfaya sürükleyip bırak ya da "İçe aktar" düğmesiyle (`I`) seç. Dosya önce sunucuda denenir, hiçbir şey yazılmaz. Nesneler haritada kesik çizgiyle önizlenir, reddedilecekler kırmızı görünür. Rapor hangi nesnenin neden reddedildiğini, uyarıları ve geçerli bölgelerin toplam alanını gösterir. Onaylayınca yazılır. Reddedilen nesne varsa ya dosyayı düzeltirsin ya da "reddedilenleri atla" seçeneğiyle yalnız geçerlileri eklersin.
 - **Adres arama:** OpenStreetMap Nominatim (isteğe bağlı Google Places). Seçilen yerin hangi bölgenin içinde olduğu, değilse en yakın bölgeye uzaklığı gösterilir.
 - **81 il:** şehir seçince harita oraya gider.
@@ -105,7 +106,7 @@ curl -X POST 'https://pafta.execore.cloud/api/v1/zones/import?dry_run=1' \
 
 ### Dışa aktarma
 
-`GET /api/v1/zones/export` bölgeleri dosya olarak indirir (`Content-Disposition: attachment`). Tek bölgede dosya adı bölgenin adından türetilir (`kuzey-tarla.kml`), birden çoğunda `pafta-YYYY-AA-GG`.
+`GET /api/v1/zones/export` bölgeleri dosya ya da alan raporu olarak indirir (`Content-Disposition: attachment`). Tek bölgede dosya adı bölgenin adından türetilir (`kuzey-tarla.kml`), birden çoğunda `pafta-YYYY-AA-GG`.
 
 ```bash
 curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,36.8,30.8,36.95'
@@ -113,7 +114,8 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 
 | Sorgu | Etkisi |
 | --- | --- |
-| `format=geojson` \| `kml` | Dosya biçimi (varsayılan `geojson`) |
+| `format=geojson` \| `kml` \| `csv` | Dosya biçimi (varsayılan `geojson`); `csv` alan raporudur |
+| `excel=1` | CSV'yi Türkçe Excel biçiminde yaz |
 | `ids=1,2,3` | Yalnız bu bölgeler (en çok 1000) |
 | `q=ad` | Adında bu metin geçenler |
 | `bbox=batı,güney,doğu,kuzey` | Sınır kutusu bu alanla kesişenler (arayüzde "haritada görünenler") |
@@ -122,6 +124,11 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 - Bir dosyada en çok 5000 bölge. Fazlası varsa `X-Pafta-Truncated: 1` başlığı gelir; `X-Pafta-Count` dosyadaki bölge sayısıdır.
 - **GeoJSON:** ad, etiketler, alan, Pafta'nın `style` nesnesi ve başka araçlar için simplestyle alanları (`fill`, `stroke`, `stroke-width`, `fill-opacity`, `stroke-opacity`). `meta` alanları düz özellik olarak yazılır, nesnenin `id`'si bölge kimliğidir.
 - **KML:** her bölgeye bir `Style` (renkler `aabbggrr`), `Placemark` kimliği `pafta-<kimlik>`. Etiketler, alan ve `meta` alanları `ExtendedData`'da; MultiPolygon, `MultiGeometry` olur, delikler `innerBoundaryIs` olarak korunur.
+- **CSV alan raporu:** sütunlar `kimlik, ad, etiketler, alan_m2, alan_donum, alan_hektar, alan_km2, cevre_m, parca, delik, merkez_enlem, merkez_boylam, olusturuldu, guncellendi`. Dönüm 1000 m²'dir. Çevre, bütün halkaların (delikler dahil) haversine uzunluğudur; arayüzdeki Turf.js ile aynı yarıçap. Merkez veritabanının `ST_Centroid` değeridir, tarihler UTC ISO 8601.
+  - Standart CSV: virgül ayraç, nokta ondalık, CRLF (RFC 4180). `excel=1`: noktalı virgül ayraç, virgül ondalık ve UTF-8 BOM; Türkçe Excel Türkçe harfleri bozmadan açar.
+  - Toplam alan `X-Pafta-Total-Area-M2` başlığında gelir; dosyaya toplam satırı yazılmaz, tablo makine için de okunur kalır.
+  - `=`, `+`, `-`, `@`, sekme ya da satır başıyla başlayan ad ve etiketlerin önüne `'` konur. Böylece elektronik tablo onları formül olarak çalıştırmaz (CSV enjeksiyonu).
+  - Geometri yazılmaz; CSV Pafta'ya geri aktarılamaz.
 - Gidiş-dönüş testleri (`tests/ExportTest.php`), dışa aktarılan dosyanın içe aktarıldığında aynı adı, etiketleri, stili ve geometriyi verdiğini denetler.
 
 ```json
@@ -156,8 +163,8 @@ pafta/
 │  ├─ Config.php      ortam değişkenleri ve .env
 │  ├─ Router.php      yönlendirici, 404/405, hata yakalama
 │  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı, kaynak denetimi
-│  ├─ Geo/            küresel alan, çokgen geçerliliği (kesişme)
-│  ├─ Zones/          doğrulama, GeoJSON/KML içe aktarma, kilitli kayıt
+│  ├─ Geo/            küresel alan ve çevre, çokgen geçerliliği (kesişme)
+│  ├─ Zones/          doğrulama, GeoJSON/KML içe aktarma, dışa aktarma ve CSV alan raporu, kilitli kayıt
 │  └─ Controllers/    Home, Zone, Import, Place
 ├─ views/home.php     arayüz
 ├─ database/          schema.sql (tekrar çalıştırılabilir), seed.sql

@@ -134,7 +134,7 @@ $asset = static function (string $path): string {
           <h2 id="liste-baslik">Kayıtlı bölgeler <span id="liste-sayi" class="sayi"></span></h2>
           <div class="liste-dugme">
             <button type="button" class="kucuk" id="ice-aktar" title="GeoJSON ya da KML dosyasından bölge ekle (I); dosyayı sayfaya sürükleyip de bırakabilirsin"><svg class="ik" aria-hidden="true"><use href="#i-upload"/></svg> İçe aktar</button>
-            <button type="button" class="kucuk" id="indir" title="Seçili bölgeyi, haritada görünenleri ya da hepsini GeoJSON veya KML olarak indir (E)"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> Dışa aktar</button>
+            <button type="button" class="kucuk" id="indir" title="Seçili bölgeyi, haritada görünenleri ya da hepsini GeoJSON, KML ya da alan raporu olarak indir (E)"><svg class="ik" aria-hidden="true"><use href="#i-download"/></svg> Dışa aktar</button>
           </div>
           <input type="file" id="dosya" accept=".geojson,.json,.kml,application/geo+json,application/json,application/vnd.google-earth.kml+xml" hidden>
         </div>
@@ -169,7 +169,7 @@ $asset = static function (string $path): string {
           <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
           <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
-          <tr><td><kbd>E</kbd></td><td>Dışa aktar: seçili bölge, haritada görünenler ya da hepsi (GeoJSON, KML)</td></tr>
+          <tr><td><kbd>E</kbd></td><td>Dışa aktar: seçili bölge, haritada görünenler ya da hepsi (GeoJSON, KML, CSV alan raporu)</td></tr>
           <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
         </tbody>
@@ -193,6 +193,8 @@ $asset = static function (string $path): string {
         <legend>Biçim</legend>
         <label><input type="radio" name="bicim" value="geojson" checked> <span>GeoJSON</span> <small>web haritaları, QGIS</small></label>
         <label><input type="radio" name="bicim" value="kml"> <span>KML</span> <small>Google Earth, Google Haritalarım</small></label>
+        <label><input type="radio" name="bicim" value="csv-excel"> <span>Alan raporu</span> <small>Excel, Türkçe biçim</small></label>
+        <label><input type="radio" name="bicim" value="csv"> <span>Alan raporu (CSV)</span> <small>standart, LibreOffice, betikler</small></label>
       </fieldset>
       <p class="aktar-not" id="disa-not"></p>
       <div class="pencere-dugme">

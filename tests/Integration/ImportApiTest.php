@@ -220,6 +220,34 @@ final class ImportApiTest extends TestCase
         self::assertSame(404, $status);
     }
 
+    public function testExportsAreaReportAsCsv(): void
+    {
+        [, $json] = self::post('/api/v1/zones/import', self::fc(self::square(30, 37, 'Kuzey Tarla'), self::square(31, 37, '=1+1')));
+        $ids = array_column($json['zones'], 'id');
+
+        [$status, $h, $body] = self::get('/api/v1/zones/export?format=csv');
+        self::assertSame(200, $status, $body);
+        self::assertStringStartsWith('text/csv; charset=utf-8', $h['content-type']);
+        self::assertMatchesRegularExpression('/filename="pafta-\d{4}-\d{2}-\d{2}-alan-raporu\.csv"/', $h['content-disposition']);
+        self::assertSame('2', $h['x-pafta-count']);
+        $lines = explode("\r\n", trim($body));
+        self::assertCount(3, $lines);
+        $first = str_getcsv($lines[1], ',', '"', '');
+        self::assertSame((string) $ids[0], $first[0]);
+        self::assertSame('Kuzey Tarla', $first[1]);
+        // 0,01° kare, 37° enlemde ≈ 1,11 km × 0,89 km
+        self::assertEqualsWithDelta(986_000, (float) $first[3], 15_000);
+        self::assertEqualsWithDelta((float) $first[3], (float) $h['x-pafta-total-area-m2'] / 2, 2_000);
+        self::assertNotSame('', $first[10], 'merkez veritabanından gelir');
+        self::assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $first[12]);
+        self::assertSame("'=1+1", str_getcsv($lines[2], ',', '"', '')[1], 'formül etkisizleşir');
+
+        [$status, $h, $body] = self::get('/api/v1/zones/export?format=csv&excel=1&ids=' . $ids[0]);
+        self::assertSame(200, $status);
+        self::assertSame('attachment; filename="kuzey-tarla-alan-raporu.csv"', $h['content-disposition']);
+        self::assertStringStartsWith("\u{FEFF}kimlik;ad;", $body);
+    }
+
     public function testZoneLimitIsAllOrNothing(): void
     {
         $features = [];

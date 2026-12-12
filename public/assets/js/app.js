@@ -601,11 +601,15 @@
       cur = ['secili', 'gorunen', 'hepsi'].map((k) => exportDialog.querySelector(`[name="kapsam"][value="${k}"]`)).find((i) => !i.disabled);
       if (cur) cur.checked = true;
     }
-    const kml = exportDialog.querySelector('[name="bicim"]:checked').value === 'kml';
+    const bicim = exportDialog.querySelector('[name="bicim"]:checked').value;
+    const notes = {
+      geojson: 'GeoJSON: Pafta\'nın stili ve simplestyle renkleri birlikte yazılır. Dosya Pafta\'ya geri de aktarılabilir.',
+      kml: 'KML: renkler, etiketler ve ek alanlar korunur; Google Earth ve Haritalarım doğrudan açar. Dosya Pafta\'ya geri de aktarılabilir.',
+      'csv-excel': 'Alan raporu: her bölge bir satır; alan m², dönüm, hektar ve km² olarak, çevre ve merkez. Noktalı virgüllü, virgül ondalıklı; Türkçe Excel çift tıklayınca açar. Geometri yazılmaz, geri aktarılamaz.',
+      csv: 'Alan raporu, standart CSV (virgül ayraç, nokta ondalık): LibreOffice, Google E-Tablolar ve betikler için. Geometri yazılmaz, geri aktarılamaz.',
+    };
     $('#disa-indir').disabled = !cur;
-    $('#disa-not').textContent = cur
-      ? `${kml ? 'KML: renkler, etiketler ve ek alanlar korunur; Google Earth ve Haritalarım doğrudan açar.' : 'GeoJSON: Pafta\'nın stili ve simplestyle renkleri birlikte yazılır.'} Dosya Pafta'ya geri de aktarılabilir.`
-      : 'Dışa aktarılacak kayıtlı bölge yok.';
+    $('#disa-not').textContent = cur ? notes[bicim] : 'Dışa aktarılacak kayıtlı bölge yok.';
     exportState.scopes = scopes;
   }
 
@@ -622,12 +626,14 @@
     const key = exportDialog.querySelector('[name="kapsam"]:checked')?.value;
     const query = exportState.scopes?.[key]?.query;
     if (!query) return;
-    const format = exportDialog.querySelector('[name="bicim"]:checked').value;
-    const a = Object.assign(document.createElement('a'), { href: `/api/v1/zones/export?${new URLSearchParams({ format, ...query })}`, download: '' });
+    const bicim = exportDialog.querySelector('[name="bicim"]:checked').value;
+    const format = bicim.startsWith('csv') ? 'csv' : bicim;
+    const params = { format, ...query, ...(bicim === 'csv-excel' ? { excel: '1' } : {}) };
+    const a = Object.assign(document.createElement('a'), { href: `/api/v1/zones/export?${new URLSearchParams(params)}`, download: '' });
     document.body.append(a);
     a.click();
     a.remove();
-    toast(`${num(exportState.scopes[key].n)} bölge ${format === 'kml' ? 'KML' : 'GeoJSON'} olarak indiriliyor.`);
+    toast(format === 'csv' ? `${num(exportState.scopes[key].n)} bölgenin alan raporu indiriliyor.` : `${num(exportState.scopes[key].n)} bölge ${format === 'kml' ? 'KML' : 'GeoJSON'} olarak indiriliyor.`);
   });
 
   // ---------- GeoJSON / KML içe aktarma ----------

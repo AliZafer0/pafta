@@ -13,6 +13,8 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 - KML içe aktarma: aynı uç `application/vnd.google-earth.kml+xml` gövdesini de alır (`Zones\KmlImport`). Polygon ve MultiGeometry, iç halkalar, ad, açıklama, ExtendedData, klasör adlarından etiket, Style/StyleMap renkleri (`aabbggrr`) çevrilir. Kapanmamış halkalar uyarıyla kapatılır. Arayüz `.kml` dosyasını da alır; önizleme sunucunun çevirdiği GeoJSON ile çizilir.
 - Dışa aktarma ucu `GET /api/v1/zones/export` (`Zones\Export`): GeoJSON ya da KML, `ids`, `q` ve `bbox` süzgeçleriyle; tek bölgede dosya adı bölgenin adından. KML'de her bölgenin stili, etiketleri ve ek alanları korunur. İki biçim de içe aktarmayla gidiş-dönüş testinden geçer.
 - Dışa aktarma penceresi (`E`): seçili bölge, haritada görünenler, listede süzülenler ya da hepsi; GeoJSON ya da KML. Eski "GeoJSON" düğmesi (yalnız tarayıcıdaki bölgeleri yazıyordu) bunun yerini aldı.
+- CSV alan raporu: dışa aktarma ucunda `format=csv` (`Zones\Export::csv`). Her bölge için alan (m², dönüm, hektar, km²), çevre, parça ve delik sayısı, merkez ve tarihler; toplam alan `X-Pafta-Total-Area-M2` başlığında. `excel=1` Türkçe Excel biçimini (noktalı virgül, virgül ondalık, BOM) yazar. Dışa aktarma penceresine iki seçenek olarak eklendi.
+- Küresel uzunluk (`Geo\Length`, haversine, Turf.js ile aynı yarıçap) ve bölge çevresi.
 - Veritabanlı uçtan uca testler (`tests/Integration`). CI bunları MariaDB servisiyle çalıştırır.
 
 ### Güvenlik
@@ -20,6 +22,7 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 - Yazma uçlarında kaynak denetimi: başka bir siteden gelen istekler (`Origin` uyuşmazlığı, `Sec-Fetch-Site: cross-site`) `403` alır.
 - İçe aktarmada sınırlar: gövde 2 MB, JSON derinliği 32, 500 nesne, toplam 50 000 nokta. Hız sınırı istek başına ve eklenen bölge başına ayrı tutulur.
 - JSON yanıtlarına `X-Content-Type-Options: nosniff` eklendi.
+- CSV raporunda formül gibi başlayan ad ve etiketler (`=`, `+`, `-`, `@`) `'` ile etkisizleştirilir (CSV enjeksiyonu).
 - KML ayrıştırmada `DOCTYPE`/`ENTITY` içeren belgeler hiç açılmaz, ayrıştırıcı ağa çıkmaz (XXE ve varlık şişirmeye karşı).
 
 ### Düzeltildi
