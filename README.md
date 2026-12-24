@@ -53,6 +53,8 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 | `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (eski biçim) |
 | `GET` | `/api/v1/zones/export?format=kml&ids=1,2` | GeoJSON ya da KML dosyası olarak indirme; aşağıya bak |
 | `GET` | `/api/v1/zones/{id}` | Tek bölge |
+| `GET` | `/api/v1/zones/{id}/intersections` | Bu bölgeyle kesişen ya da ona değen bölgeler, ortak alanlarıyla; aşağıya bak |
+| `POST` | `/api/v1/zones/intersections` | Kaydedilmemiş bir geometriyle kesişenler (`{"geometry": …, "exclude": id}`) |
 | `POST` | `/api/v1/zones` | Yeni bölge (`201`) |
 | `POST` | `/api/v1/zones/import` | GeoJSON ya da KML dosyasından toplu ekleme (`201`); aşağıya bak |
 | `PUT` | `/api/v1/zones/{id}` | Yalnız gönderilen alanları günceller |
@@ -124,6 +126,32 @@ curl 'https://pafta.execore.cloud/api/v1/zones?point=30.7008,36.8871'
 - Geçersiz nokta `400 invalid_point` döner; sayılar `bbox`'taki gibi yalnız ondalık yazılır.
 
 Arayüzde adres arayınca, haritada bir noktaya sağ tıklayınca (dokunmatikte uzun basınca) ya da <kbd>N</kbd> ile haritanın ortasını sorunca bu uç çağrılır. Harita yalnız görünen bölgeleri tuttuğu için bu soru tarayıcıda değil sunucuda cevaplanır. Sonuçtaki adlar bağlantıdır; haritada olmayan bölge sunucudan getirilip seçilir. Hiçbir bölgede değilse haritadakiler arasında en yakın olanı ve uzaklığı yazılır.
+
+### Kesişim sorgusu: hangi bölgeler üst üste biniyor?
+
+```bash
+curl 'https://pafta.execore.cloud/api/v1/zones/12/intersections'
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"geometry":{"type":"Polygon","coordinates":[[[30.70,36.88],[30.71,36.88],[30.71,36.89],[30.70,36.89],[30.70,36.88]]]}}' \
+  'https://pafta.execore.cloud/api/v1/zones/intersections'
+```
+
+```json
+{ "area_m2": 99512.4, "count": 2, "overlapping": 1, "truncated": false,
+  "items": [
+    { "id": 3, "name": "Kaleiçi", "kind": "overlap", "relation": "inside", "overlap_m2": 99512.4,
+      "share_of_query": 1, "share_of_zone": 0.18, "overlap": { "type": "Polygon", "…": "…" }, "area_m2": 555042.2, "style": { "…": "…" } },
+    { "id": 7, "name": "Liman", "kind": "touch", "relation": null, "overlap_m2": 0, "share_of_query": 0, "share_of_zone": 0, "overlap": null, "…": "…" }
+  ] }
+```
+
+- Aday bölgeler sınır kutusunun uzamsal diziniyle süzülür (`MBRIntersects`), sonra geometriler `ST_Intersects` ile denetlenir. Ortak parça `ST_Intersection` ile çıkarılır.
+- **Ortak alan** (`overlap_m2`) yalnız ortak parçanın çokgenlerinden, Pafta'nın her yerde kullandığı küresel formülle hesaplanır. Ortak kenar bir çizgi, ortak köşe bir noktadır; alanları yoktur. 0,5 m²'nin altındaki ortak alan `kind: "touch"` (değme), üstü `"overlap"` (örtüşme) sayılır. Böylece çizim titremesinden doğan kıl kadar şeritler örtüşme gibi görünmez.
+- `share_of_query`: ortak alanın sorulan geometriye oranı; `share_of_zone`: öbür bölgeye oranı. `relation`: `inside` (sorulan geometri onun içinde), `covers` (onu tamamen kapsıyor) ya da `null`.
+- Sıra: ortak alanı büyükten küçüğe, değenler sonda. En çok 200 aday döner; fazlası `truncated: true`.
+- `POST` ucu kaydedilmemiş (çizilen ya da düzenlenen) geometriler içindir. Geometri kayıttaki gibi denetlenir: Polygon/MultiPolygon, kapalı halkalar, kendini kesmeyen kenarlar. `exclude` ile düzenlenen bölgenin kendisi dışarıda bırakılır. Yazma yapmadığı için aynı köken denetimi yoktur; IP başına dakikada 120 istekle sınırlıdır.
+
+Arayüzde seçili bölgenin **Kesişenleri bul** düğmesi (<kbd>X</kbd>) o anki geometriyi, yani kaydedilmemiş düzenlemeyi de gönderir. Ortak alanlar haritada kesik çizgili ve taranmış olarak gösterilir. Listedeki ad o bölgeyi seçer. Seçim değişince ya da bölge düzenlenince eski sonuç kalkar.
 
 ### GeoJSON içe aktarma
 

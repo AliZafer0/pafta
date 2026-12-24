@@ -346,6 +346,63 @@ final class ImportApiTest extends TestCase
         }
     }
 
+    public function testFindsIntersectingZones(): void
+    {
+        [$status, $json] = self::post('/api/v1/zones/import', self::fc(
+            self::polygon('A', self::ring(30, 37, 31, 38)),
+            self::polygon('B örten', self::ring(30.5, 37.5, 31.5, 38.5)),
+            self::polygon('C kenar', self::ring(31, 37, 32, 38)),
+            self::polygon('D köşe', self::ring(31, 38, 32, 39)),
+            self::polygon('F içte', self::ring(30.2, 37.2, 30.3, 37.3)),
+        ));
+        self::assertSame(201, $status, json_encode($json));
+        $ids = array_column($json['zones'], 'id', 'name');
+
+        [$st, , $raw] = self::get("/api/v1/zones/{$ids['A']}/intersections");
+        self::assertSame(200, $st);
+        $r = json_decode($raw, true);
+        self::assertSame(['B örten', 'F içte', 'C kenar', 'D köşe'], array_column($r['items'], 'name'), 'ortak alanı büyükten küçüğe; değenler sonda');
+        self::assertSame(['overlap', 'overlap', 'touch', 'touch'], array_column($r['items'], 'kind'));
+        self::assertSame(2, $r['overlapping']);
+        [$b, $f, $c] = $r['items'];
+        self::assertEqualsWithDelta(0.25, $b['share_of_query'], 0.01, 'B, A\'nın yaklaşık dörtte birini örter');
+        self::assertEqualsWithDelta(0.25, $b['share_of_zone'], 0.01);
+        self::assertSame('Polygon', $b['overlap']['type']);
+        self::assertNull($b['relation']);
+        self::assertSame(['covers', 1.0], [$f['relation'], (float) $f['share_of_zone']], 'F tamamen A\'nın içinde');
+        self::assertSame([0.0, null], [(float) $c['overlap_m2'], $c['overlap']], 'ortak kenarın alanı yok');
+        self::assertFalse($r['truncated']);
+        self::assertGreaterThan(0, $r['area_m2']);
+
+        // kaydedilmemiş geometri: F'nin içinde küçük bir kare
+        $tiny = ['type' => 'Polygon', 'coordinates' => [self::ring(30.25, 37.25, 30.26, 37.26)]];
+        [$st, $json] = self::post('/api/v1/zones/intersections', json_encode(['geometry' => $tiny]), ['Content-Type' => 'application/json']);
+        self::assertSame(200, $st);
+        self::assertSame(['A', 'F içte'], array_column($json['items'], 'name'));
+        self::assertSame(['inside', 'inside'], array_column($json['items'], 'relation'));
+        self::assertEqualsWithDelta(1.0, $json['items'][0]['share_of_query'], 1e-3);
+
+        [, $json] = self::post('/api/v1/zones/intersections', json_encode(['geometry' => $tiny, 'exclude' => $ids['A']]), ['Content-Type' => 'application/json']);
+        self::assertSame(['F içte'], array_column($json['items'], 'name'), 'düzenlenen bölge kendisiyle çakışmaz');
+
+        [, $json] = self::post('/api/v1/zones/intersections', json_encode(['geometry' => ['type' => 'Polygon', 'coordinates' => [self::ring(10, 10, 11, 11)]]]), ['Content-Type' => 'application/json']);
+        self::assertSame([0, []], [$json['count'], $json['items']]);
+
+        foreach ([
+            ['geometry' => self::BOWTIE['geometry']],
+            ['geometry' => ['type' => 'Point', 'coordinates' => [1, 2]]],
+            ['geometry' => $tiny, 'exclude' => 'A'],
+            ['geometri' => $tiny],
+        ] as $bad) {
+            [$st, $json] = self::post('/api/v1/zones/intersections', json_encode($bad), ['Content-Type' => 'application/json']);
+            self::assertSame(422, $st, json_encode($bad));
+            self::assertSame('validation_failed', $json['error']);
+        }
+        self::assertSame(400, self::post('/api/v1/zones/intersections', '[]', ['Content-Type' => 'application/json'])[0], 'nesne olmayan gövde');
+        self::assertSame(404, self::get('/api/v1/zones/999999/intersections')[0]);
+        self::assertSame(404, self::get('/api/v1/zones/abc/intersections')[0]);
+    }
+
     public function testRevisionTracksEveryWrite(): void
     {
         $rev = static fn (): int => json_decode(self::get('/api/v1/zones?revision=1')[2], true)['revision'];

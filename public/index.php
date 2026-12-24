@@ -27,8 +27,10 @@ $router->get('/api/v1/zones', [ZoneController::class, 'index']);
 // export, {id}'den önce: yoksa "export" kimlik sanılır.
 $router->get('/api/v1/zones/export', [ExportController::class, 'download']);
 $router->get('/api/v1/zones/{id}', [ZoneController::class, 'show']);
+$router->get('/api/v1/zones/{id}/intersections', [ZoneController::class, 'intersectionsOf']);
 $router->post('/api/v1/zones', [ZoneController::class, 'store']);
 $router->post('/api/v1/zones/import', [ImportController::class, 'store']);
+$router->post('/api/v1/zones/intersections', [ZoneController::class, 'intersections']);
 $router->put('/api/v1/zones/{id}', [ZoneController::class, 'update']);
 $router->delete('/api/v1/zones/{id}', [ZoneController::class, 'destroy']);
 $router->delete('/api/v1/zones', [ZoneController::class, 'destroyMany']);

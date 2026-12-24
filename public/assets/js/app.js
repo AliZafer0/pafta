@@ -156,6 +156,7 @@
     layer.on('edit', () => {
       z.geometry = layer.toGeoJSON().geometry;
       z.metrics = metrics(z.geometry);
+      if (overlapFor === id) clearOverlaps(); // eski kesişimler artık geçerli değil
       if (selectedId === id) renderSelected();
       updateAntet();
       scheduleSave(id);
@@ -195,6 +196,7 @@
       z.layer.editing?.enable();
       if (focus) map.fitBounds(z.layer.getBounds(), { padding: [60, 60], maxZoom: 17, animate: !reduceMotion });
     }
+    if (overlapFor && overlapFor !== selectedId) clearOverlaps();
     renderSelected();
     markList();
   }
@@ -571,6 +573,64 @@
     select(z.id, { focus });
     return z;
   }
+
+  // ---------- Kesişimler ----------
+  // POST /api/v1/zones/intersections: seçili bölgenin o anki geometrisi (kaydedilmemiş düzenleme dahil) gönderilir,
+  // kendisi `exclude` ile dışarıda bırakılır. Ortak alanlar haritada ayrı bir katmanda taranır.
+  const overlapLayer = L.layerGroup().addTo(map);
+  let overlapFor = null;
+  let overlapSeq = 0;
+  function clearOverlaps() {
+    overlapSeq++;
+    overlapLayer.clearLayers();
+    overlapFor = null;
+    const box = $('#kesisim-sonuc');
+    box.hidden = true;
+    box.innerHTML = '';
+  }
+  const pct = (x) => (x >= 0.995 ? 'tamamı' : x < 0.001 ? '%0,1’den az' : `%${num(x * 100, x < 0.1 ? 1 : 0)}`);
+  async function findOverlaps() {
+    const z = zones.get(selectedId);
+    if (!z) return;
+    const seq = ++overlapSeq;
+    const box = $('#kesisim-sonuc');
+    box.hidden = false;
+    box.innerHTML = '<p>Bakılıyor…</p>';
+    let data;
+    try {
+      data = await api('/api/v1/zones/intersections', { method: 'POST', body: JSON.stringify({ geometry: z.geometry, ...(z.dbId ? { exclude: z.dbId } : {}) }) });
+    } catch (err) {
+      if (seq === overlapSeq) box.innerHTML = `<p>${esc(err.status === 429 ? err.message : `Kesişimler alınamadı: ${err.message}`)}</p>`;
+      return;
+    }
+    if (seq !== overlapSeq || selectedId !== z.id) return; // bu arada seçim değişti
+    overlapLayer.clearLayers();
+    overlapFor = z.id;
+    for (const it of data.items) {
+      if (!it.overlap) continue;
+      L.geoJSON(it.overlap, { interactive: false, style: { color: '#b0306a', weight: 1.5, dashArray: '4 3', fillColor: '#b0306a', fillOpacity: 0.32 } }).addTo(overlapLayer);
+    }
+    if (!data.items.length) {
+      box.innerHTML = '<p>Hiçbir bölgeyle kesişmiyor.</p>';
+      return;
+    }
+    const touch = data.items.length - data.overlapping;
+    const head = [data.overlapping && `${data.overlapping} bölgeyle örtüşüyor`, touch && `${touch} bölgeye değiyor`].filter(Boolean).join(', ');
+    const rows = data.items.map((it) => {
+      const rel = it.relation === 'inside' ? 'bu bölge onun içinde' : it.relation === 'covers' ? 'onu tamamen kapsıyor' : '';
+      const info = it.kind === 'overlap'
+        ? `${esc(fmtArea(it.overlap_m2))} ortak · bu bölgenin ${esc(pct(it.share_of_query))}, onun ${esc(pct(it.share_of_zone))}${rel ? ` · ${rel}` : ''}`
+        : 'yalnız kenarı ya da köşesi değiyor';
+      const color = it.style?.stroke || DEFAULT_STYLE.stroke;
+      return `<li class="${it.kind === 'touch' ? 'deger' : ''}" style="--c:${esc(color)}"><i aria-hidden="true"></i><button type="button" data-kesisim="${it.id}">${esc(it.name)}</button><small>${info}</small></li>`;
+    }).join('');
+    box.innerHTML = `<p>${esc(head)}${data.truncated ? ' (ilk 200)' : ''}.</p><ol>${rows}</ol>`;
+  }
+  $('#kesisim-bul').addEventListener('click', findOverlaps);
+  $('#kesisim-sonuc').addEventListener('click', (e) => {
+    const id = Number(e.target.closest('[data-kesisim]')?.dataset.kesisim);
+    if (id) openDb(id);
+  });
 
   // ---------- Görünen alana göre yükleme ve istemci önbelleği ----------
   // Bölgeler haritanın görünen alanına (biraz taşkın) göre istenir: GET /api/v1/zones?bbox=…
@@ -1213,6 +1273,7 @@
     else if (key === 'i') fileInput.click();
     else if (key === 'e') openExport();
     else if (key === 'n') askPoint(map.getCenter(), 'Haritanın ortası');
+    else if (key === 'x' && selectedId) findOverlaps();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
       e.preventDefault();
       askDelete(selectedId);

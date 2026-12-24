@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Pafta\Controllers;
 
 use Pafta\Database;
+use Pafta\Geo\Area;
 use Pafta\Geo\BoundingBox;
 use Pafta\Geo\Point;
+use Pafta\Geo\Validity;
 use Pafta\Http\Json;
 use Pafta\Http\RateLimit;
 use Pafta\Http\SameOrigin;
@@ -29,6 +31,10 @@ final class ZoneController
     /** Nokta sorgusunda öntanımlı ve en çok bölge. */
     private const POINT_LIMIT = 50;
     private const POINT_MAX = 200;
+    /** Kesişim sorgusunda en çok aday; fazlası `truncated`. */
+    private const INTERSECT_MAX = 200;
+    /** Bu alanın (m²) altındaki ortak alan "değme" sayılır: ortak kenar, köşe ya da çizim titremesi. */
+    private const TOUCH_M2 = 0.5;
     /** Aynı IP'den dakikada en çok bu kadar yazma (ekleme, güncelleme, silme). */
     private const WRITES_PER_MINUTE = 60;
 
@@ -178,6 +184,122 @@ final class ZoneController
             'truncated' => $truncated,
             'revision' => $revision,
         ]);
+    }
+
+    /** GET /api/v1/zones/{id}/intersections — kayıtlı bir bölgeyle kesişenler (kendisi hariç). */
+    public function intersectionsOf(string $id): void
+    {
+        $zoneId = self::id($id);
+        $stmt = $this->pdo->prepare('SELECT geometry_json FROM zones WHERE id = :id');
+        $stmt->execute([':id' => $zoneId ?? 0]);
+        $json = $stmt->fetchColumn();
+        if ($zoneId === null || $json === false) {
+            Json::error(404, 'not_found');
+            return;
+        }
+        $this->sendIntersections((string) $json, $zoneId);
+    }
+
+    /**
+     * POST /api/v1/zones/intersections  {"geometry": {...}, "exclude": 12}
+     * Henüz kaydedilmemiş (çizilmekte ya da düzenlenmekte olan) bir geometriyle kesişenler.
+     */
+    public function intersections(): void
+    {
+        if (!RateLimit::allow('intersect', 120)) {
+            return;
+        }
+        $body = Json::body();
+        if ($body === null) {
+            self::badBody();
+            return;
+        }
+        $g = $body['geometry'] ?? null;
+        $error = ZoneInput::geometryError($g) ?? Validity::error($g);
+        if ($error !== null) {
+            Json::error(422, 'validation_failed', null, ['details' => ["geometry: $error"]]);
+            return;
+        }
+        $exclude = $body['exclude'] ?? null;
+        if ($exclude !== null && (!is_int($exclude) || $exclude < 1)) {
+            Json::error(422, 'validation_failed', null, ['details' => ['exclude: pozitif tam sayı olmalı']]);
+            return;
+        }
+        $this->sendIntersections(json_encode($g, JSON_THROW_ON_ERROR), $exclude);
+    }
+
+    /**
+     * Sınır kutusu uzamsal dizinle süzülür (MBRIntersects), sonra geometriler ST_Intersects ile denetlenir.
+     * Ortak parça ST_Intersection ile çıkarılır; alanı, Pafta'nın her yerde kullandığı küresel formülle,
+     * yalnız çokgen parçalarından hesaplanır (ortak kenar bir çizgi, ortak köşe bir noktadır: alanı yok).
+     */
+    private function sendIntersections(string $geojson, ?int $exclude): void
+    {
+        $self = json_decode($geojson, true, 512, JSON_THROW_ON_ERROR);
+        $selfArea = Area::of($self);
+        $this->pdo->prepare('SET @pafta_g = ST_GeomFromGeoJSON(:j, 1, 4326)')->execute([':j' => $geojson]);
+        $sql = 'SELECT id, name, area_m2, style_json,
+                ST_AsGeoJSON(ST_Intersection(geometry_geom, @pafta_g)) AS overlap,
+                ST_Within(@pafta_g, geometry_geom) AS inside, ST_Within(geometry_geom, @pafta_g) AS covers
+            FROM zones
+            WHERE MBRIntersects(bbox_geom, @pafta_g) AND ST_Intersects(geometry_geom, @pafta_g)'
+            . ($exclude !== null ? ' AND id <> :ex' : '')
+            . ' ORDER BY area_m2 DESC, id ASC LIMIT ' . (self::INTERSECT_MAX + 1);
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($exclude !== null ? [':ex' => $exclude] : []);
+        $rows = $stmt->fetchAll();
+        $truncated = count($rows) > self::INTERSECT_MAX;
+        $items = [];
+        foreach (array_slice($rows, 0, self::INTERSECT_MAX) as $row) {
+            $overlap = self::polygonal(json_decode((string) $row['overlap'], true) ?: []);
+            $overlapArea = $overlap === null ? 0.0 : Area::of($overlap);
+            $zoneArea = (float) $row['area_m2'];
+            $items[] = [
+                'id' => (int) $row['id'],
+                'name' => $row['name'],
+                'area_m2' => $zoneArea,
+                'style' => $row['style_json'] === null ? null : json_decode((string) $row['style_json'], true),
+                'kind' => $overlapArea > self::TOUCH_M2 ? 'overlap' : 'touch',
+                'relation' => (bool) $row['inside'] ? 'inside' : ((bool) $row['covers'] ? 'covers' : null),
+                'overlap_m2' => round($overlapArea, 2),
+                'share_of_query' => $selfArea > 0 ? round($overlapArea / $selfArea, 4) : 0,
+                'share_of_zone' => $zoneArea > 0 ? round(min(1, $overlapArea / $zoneArea), 4) : 0,
+                'overlap' => $overlapArea > self::TOUCH_M2 ? $overlap : null,
+            ];
+        }
+        usort($items, static fn (array $a, array $b): int => [$b['overlap_m2'], $a['id']] <=> [$a['overlap_m2'], $b['id']]);
+        Json::send([
+            'area_m2' => round($selfArea, 2),
+            'items' => $items,
+            'count' => count($items),
+            'overlapping' => count(array_filter($items, static fn (array $i): bool => $i['kind'] === 'overlap')),
+            'truncated' => $truncated,
+        ]);
+    }
+
+    /**
+     * GeoJSON geometrisinin çokgen parçaları (GeometryCollection içindekiler dahil) tek bir MultiPolygon olarak;
+     * çokgen yoksa null.
+     *
+     * @param array<string, mixed> $g
+     * @return array{type: string, coordinates: list<mixed>}|null
+     */
+    public static function polygonal(array $g): ?array
+    {
+        $polys = [];
+        $walk = static function (array $g) use (&$walk, &$polys): void {
+            match ($g['type'] ?? '') {
+                'Polygon' => $polys[] = $g['coordinates'],
+                'MultiPolygon' => array_push($polys, ...$g['coordinates']),
+                'GeometryCollection' => array_map($walk, $g['geometries'] ?? []),
+                default => null,
+            };
+        };
+        $walk($g);
+        if ($polys === []) {
+            return null;
+        }
+        return count($polys) === 1 ? ['type' => 'Polygon', 'coordinates' => $polys[0]] : ['type' => 'MultiPolygon', 'coordinates' => $polys];
     }
 
     /** Bölgelerin sürümü (zone_revision; tetikleyiciler artırır). Tablo yoksa eski şema: 0. */

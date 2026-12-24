@@ -32,6 +32,7 @@ $asset = static function (string $path): string {
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 19h14"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1"/><path d="M5 15V5h10"/></symbol>
+    <symbol id="i-overlap" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="11" height="11" rx="1"/><rect x="9.5" y="8.5" width="11" height="11" rx="1"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.8" r=".6"/></symbol>
   </svg>
@@ -120,6 +121,10 @@ $asset = static function (string $path): string {
               </select>
             </label>
           </fieldset>
+          <div class="kesisim">
+            <button type="button" class="kucuk" id="kesisim-bul" title="Bu bölgeyle kesişen ya da ona değen bölgeleri bul (X)"><svg class="ik" aria-hidden="true"><use href="#i-overlap"/></svg> Kesişenleri bul</button>
+            <div class="kesisim-sonuc" id="kesisim-sonuc" aria-live="polite" hidden></div>
+          </div>
           <details class="geojson">
             <summary>GeoJSON</summary>
             <pre id="geojson"></pre>
@@ -170,6 +175,7 @@ $asset = static function (string $path): string {
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
           <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
           <tr><td><kbd>E</kbd></td><td>Dışa aktar: seçili bölge, haritada görünenler ya da hepsi (GeoJSON, KML, CSV alan raporu)</td></tr>
+          <tr><td><kbd>X</kbd></td><td>Seçili bölgeyle kesişen bölgeler (ortak alanlar haritada taranır)</td></tr>
           <tr><td><kbd>N</kbd></td><td>Haritanın ortasındaki nokta hangi bölgelerin içinde?</td></tr>
           <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
