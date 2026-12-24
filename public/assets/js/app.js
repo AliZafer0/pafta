@@ -39,7 +39,12 @@
 
   async function api(url, options = {}) {
     const res = await fetch(url, { headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }, ...options });
-    const data = await res.json().catch(() => ({}));
+    // Gövde okunurken istek iptal edilirse (harita yeniden kıpırdadı) iptal hatası yukarı gitmeli;
+    // yutulursa boş nesne başarılı yanıt sanılır ("data.items is not iterable").
+    const data = await res.json().catch((e) => {
+      if (e.name === 'AbortError') throw e;
+      return {};
+    });
     if (!res.ok) {
       const why = data.details ? data.details.join('; ') : data.message || data.error || `HTTP ${res.status}`;
       throw Object.assign(new Error(why), { status: res.status, data });
@@ -160,6 +165,7 @@
     layer.bindTooltip(esc(name), { permanent: true, direction: 'center', className: 'bolge-etiket', interactive: false });
     layer.on('click', (e) => {
       L.DomEvent.stopPropagation(e);
+      if (olcum.aktif) return olcumEkle(e.latlng); // bölgenin üstüne de nokta konabilsin
       if (!drawer) select(id);
     });
     layer.on('edit', () => {
@@ -421,6 +427,7 @@
   }
   function startDraw(kind) {
     stopDraw();
+    if (olcum.aktif || olcum.noktalar.length) olcumKapat();
     select(null);
     drawer =
       kind === 'cokgen'
@@ -451,9 +458,134 @@
   // Köşe sürüklenip bırakılınca tarayıcı haritaya bir de "tık" yollar; bu seçimi düşürüp düzenlemeyi kapatmasın.
   let vertexAt = 0;
   map.on('draw:editvertex draw:editmove draw:editresize', () => (vertexAt = performance.now()));
-  map.on('click', () => {
+  map.on('click', (e) => {
+    if (olcum.aktif) return olcumEkle(e.latlng);
     if (performance.now() - vertexAt < 400) return;
     if (!drawer) select(null);
+  });
+
+  // ---------- Mesafe ölçme ----------
+  // Tıklanan noktalar arasında jeodezik (büyük daire) uzaklık: her parçanın uzunluğu ortasında, toplam kutuda.
+  // İmleç son noktadan ayrılırken canlı parça çizilir. Ölçüm bitince çizgi haritada kalır; Esc ya da Temizle siler.
+  const olcum = { aktif: false, noktalar: [], imlec: null };
+  const olcumKatman = L.layerGroup().addTo(map);
+  const olcumKutu = $('#olcum');
+  const ll = (p) => [p.lng, p.lat];
+  const parca = (a, b) => turf.distance(ll(a), ll(b), { units: 'meters' });
+  const YONLER = ['K', 'KKD', 'KD', 'DKD', 'D', 'DGD', 'GD', 'GGD', 'G', 'GGB', 'GB', 'BGB', 'B', 'BKB', 'KB', 'KKB'];
+  function yon(a, b) {
+    const d = (turf.bearing(ll(a), ll(b)) + 360) % 360;
+    return `${num(d)}° ${YONLER[Math.round(d / 22.5) % 16]}`;
+  }
+  function olcumBaslat() {
+    stopDraw();
+    select(null);
+    olcumTemizle();
+    olcum.aktif = true;
+    setTool('olc');
+    map.doubleClickZoom.disable();
+    $('#harita').classList.add('olcuyor');
+    $('#konum').hidden = true;
+    hint('Noktaları tıkla. Çift tık ya da Enter bitirir, Backspace son noktayı siler, Esc kapatır.');
+    olcumCiz();
+  }
+  function olcumBitir() {
+    if (!olcum.aktif) return;
+    olcum.aktif = false;
+    olcum.imlec = null;
+    setTool(null);
+    // çift tıkla bitince aynı çift tık haritayı yakınlaştırmasın
+    setTimeout(() => !olcum.aktif && map.doubleClickZoom.enable(), 400);
+    $('#harita').classList.remove('olcuyor');
+    hint('');
+    olcumCiz();
+  }
+  function olcumTemizle() {
+    olcum.noktalar = [];
+    olcum.imlec = null;
+    olcumKatman.clearLayers();
+    olcumKutu.hidden = true;
+  }
+  function olcumKapat() {
+    olcumBitir();
+    olcumTemizle();
+  }
+  function olcumEkle(latlng) {
+    const son = olcum.noktalar.at(-1);
+    // aynı yere ikinci tık (çift tık) ölçümü bitirir
+    if (son && map.latLngToContainerPoint(son).distanceTo(map.latLngToContainerPoint(latlng)) < 5) return olcumBitir();
+    olcum.noktalar.push(latlng);
+    olcumCiz();
+  }
+  function olcumGeriAl() {
+    olcum.noktalar.pop();
+    olcumCiz();
+  }
+  function olcumCiz() {
+    olcumKatman.clearLayers();
+    const pts = olcum.aktif && olcum.imlec && olcum.noktalar.length ? [...olcum.noktalar, olcum.imlec] : olcum.noktalar;
+    if (pts.length > 1) {
+      L.polyline(pts, { color: '#1f2a2e', weight: 4, opacity: 0.25, interactive: false }).addTo(olcumKatman);
+      L.polyline(pts, { color: '#b0306a', weight: 2, dashArray: '6 5', interactive: false }).addTo(olcumKatman);
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const orta = L.latLng((a.lat + b.lat) / 2, (a.lng + b.lng) / 2);
+        // tooltip değil işaretçi: katman grubu temizlenince tooltip haritada kalabiliyor
+        L.marker(orta, {
+          icon: L.divIcon({ className: 'olcum-etiket', html: `<span>${esc(fmtLength(parca(a, b)))}</span>`, iconSize: [0, 0] }),
+          interactive: false,
+          keyboard: false,
+        }).addTo(olcumKatman);
+      }
+    }
+    for (const p of olcum.noktalar) L.circleMarker(p, { radius: 4, color: '#b0306a', weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(olcumKatman);
+    olcumKutuYaz(pts);
+  }
+  function olcumKutuYaz(pts) {
+    if (!olcum.noktalar.length) {
+      olcumKutu.hidden = !olcum.aktif;
+      olcumKutu.innerHTML = '<span class="baslik">Mesafe ölçümü</span><small>İlk noktayı haritaya tıkla.</small>';
+      return;
+    }
+    let toplam = 0;
+    for (let i = 1; i < pts.length; i++) toplam += parca(pts[i - 1], pts[i]);
+    const n = pts.length - 1;
+    const sonParca = n > 0 ? `${esc(fmtLength(parca(pts[n - 1], pts[n])))} · ${esc(yon(pts[n - 1], pts[n]))}` : '';
+    olcumKutu.hidden = false;
+    olcumKutu.innerHTML = `<span class="baslik">Mesafe ölçümü${olcum.aktif ? '' : ' · bitti'}</span>
+      <strong class="olcum-toplam">${esc(fmtLength(toplam))}</strong>
+      <small>${n} parça${sonParca ? ` · son parça ${sonParca}` : ''}${n > 1 ? ` · baştan sona kuş uçuşu ${esc(fmtLength(parca(pts[0], pts[n])))}` : ''}</small>
+      <span class="dugmeler">
+        ${olcum.aktif ? '<button type="button" class="kucuk birincil" data-olcum="bitir">Bitir</button>' : '<button type="button" class="kucuk" data-olcum="surdur">Sürdür</button>'}
+        <button type="button" class="kucuk" data-olcum="kopyala" ${n ? '' : 'disabled'}>GeoJSON kopyala</button>
+        <button type="button" class="kucuk" data-olcum="temizle">Temizle</button>
+      </span>`;
+  }
+  map.on('mousemove', (e) => {
+    if (!olcum.aktif || !olcum.noktalar.length) return;
+    olcum.imlec = e.latlng;
+    olcumCiz();
+  });
+  map.on('mouseout', () => {
+    if (!olcum.aktif || !olcum.imlec) return;
+    olcum.imlec = null;
+    olcumCiz();
+  });
+  olcumKutu.addEventListener('click', (e) => {
+    const eylem = e.target.closest('[data-olcum]')?.dataset.olcum;
+    if (eylem === 'bitir') olcumBitir();
+    else if (eylem === 'temizle') olcumKapat();
+    else if (eylem === 'surdur') {
+      olcum.aktif = true;
+      setTool('olc');
+      map.doubleClickZoom.disable();
+      $('#harita').classList.add('olcuyor');
+      hint('Noktaları tıkla. Çift tık ya da Enter bitirir, Backspace son noktayı siler, Esc kapatır.');
+      olcumCiz();
+    } else if (eylem === 'kopyala') {
+      const geo = { type: 'Feature', properties: { uzunluk_m: Math.round(olcum.noktalar.slice(1).reduce((t, p, i) => t + parca(olcum.noktalar[i], p), 0) * 100) / 100 }, geometry: { type: 'LineString', coordinates: olcum.noktalar.map((p) => [+p.lng.toFixed(7), +p.lat.toFixed(7)]) } };
+      copy(JSON.stringify(geo), 'Ölçüm GeoJSON olarak kopyalandı.');
+    }
   });
 
   function fitAll() {
@@ -463,6 +595,7 @@
   document.querySelector('.araclar').addEventListener('click', (e) => {
     const tool = e.target.closest('[data-arac]')?.dataset.arac;
     if (tool === 'sigdir') return fitAll();
+    if (tool === 'olc') return olcum.aktif ? olcumBitir() : olcumBaslat();
     if (!tool) return;
     const active = document.querySelector(`[data-arac="${tool}"]`).getAttribute('aria-pressed') === 'true';
     active ? stopDraw() : startDraw(tool);
@@ -1540,7 +1673,8 @@
     if (mod && (k === 'z' || k === 'y') && !e.target.closest('input, select, textarea, dialog')) {
       e.preventDefault();
       const back = k === 'z' && !e.shiftKey;
-      if (drawer && back && drawer.deleteLastVertex && drawer._markers?.length) drawer.deleteLastVertex();
+      if (olcum.aktif && back) olcumGeriAl();
+      else if (drawer && back && drawer.deleteLastVertex && drawer._markers?.length) drawer.deleteLastVertex();
       else if (!drawer) back ? undoStack.undo() : undoStack.redo();
       return;
     }
@@ -1549,6 +1683,11 @@
       return;
     }
     const key = e.key.toLowerCase();
+    if (olcum.aktif && (e.key === 'Enter' || e.key === 'Backspace')) {
+      e.preventDefault();
+      return e.key === 'Enter' ? olcumBitir() : olcumGeriAl();
+    }
+    if (key === 'm') return olcum.aktif ? olcumBitir() : olcumBaslat();
     if (key === 'p') startDraw('cokgen');
     else if (key === 'r') startDraw('dikdortgen');
     else if (key === 'f') fitAll();
@@ -1561,6 +1700,7 @@
       askDelete(selectedId);
     } else if (e.key === 'Escape') {
       if (drawer) stopDraw();
+      else if (olcum.aktif || olcum.noktalar.length) olcumKapat();
       else if (selectedId) select(null);
       else $('#konum').hidden = true;
     }

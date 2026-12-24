@@ -34,6 +34,7 @@ $asset = static function (string $path): string {
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1"/><path d="M5 15V5h10"/></symbol>
     <symbol id="i-overlap" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="11" height="11" rx="1"/><rect x="9.5" y="8.5" width="11" height="11" rx="1"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><path d="m3.5 15.5 12-12 5 5-12 12z"/><path d="m7.5 11.5 2 2M10 9l1.5 1.5M12.5 6.5l2 2M5 14l1.5 1.5"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.8" r=".6"/></symbol>
@@ -72,6 +73,7 @@ $asset = static function (string $path): string {
       <div class="araclar" role="toolbar" aria-label="Çizim araçları">
         <button type="button" data-arac="cokgen" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
         <button type="button" data-arac="dikdortgen" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
+        <button type="button" data-arac="olc" aria-pressed="false" aria-label="Mesafe ölç (M)" title="Mesafe ölç (M)"><svg class="ik" aria-hidden="true"><use href="#i-ruler"/></svg></button>
         <button type="button" data-arac="sigdir" aria-label="Bütün bölgeleri göster (F)" title="Bütün bölgeleri göster (F)"><svg class="ik" aria-hidden="true"><use href="#i-fit"/></svg></button>
         <button type="button" data-gecmis="geri" aria-label="Geri al (Ctrl+Z)" title="Geri al (Ctrl+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-undo"/></svg></button>
         <button type="button" data-gecmis="ileri" aria-label="Yinele (Ctrl+Shift+Z)" title="Yinele (Ctrl+Shift+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-redo"/></svg></button>
@@ -79,6 +81,7 @@ $asset = static function (string $path): string {
       <p class="ipucu" id="ipucu" role="status" aria-live="polite"></p>
 
       <aside class="konum" id="konum" hidden aria-live="polite"></aside>
+      <aside class="konum olcum" id="olcum" hidden aria-live="polite" aria-label="Mesafe ölçümü"></aside>
 
       <div class="antet" aria-label="Pafta künyesi">
         <div class="antet-ad">
@@ -178,6 +181,7 @@ $asset = static function (string $path): string {
           <tr><td><kbd>P</kbd></td><td>Çokgen çiz (bitirmek için ilk noktaya tıkla)</td></tr>
           <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
+          <tr><td><kbd>M</kbd></td><td>Mesafe ölç: noktaları tıkla; çift tık ya da <kbd>Enter</kbd> bitirir, <kbd>Backspace</kbd> son noktayı siler, <kbd>Esc</kbd> temizler</td></tr>
           <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
           <tr><td><kbd>E</kbd></td><td>Dışa aktar: seçili bölge, haritada görünenler ya da hepsi (GeoJSON, KML, CSV alan raporu)</td></tr>
           <tr><td><kbd>X</kbd></td><td>Seçili bölgeyle kesişen bölgeler (ortak alanlar haritada taranır)</td></tr>

@@ -168,6 +168,16 @@ Arayüzde seçili bölgenin **Kesişenleri bul** düğmesi (<kbd>X</kbd>) o anki
 
 Arayüz her kaydı bu denetimle yapar. Çizilen ya da düzenlenen bölge başka bir bölgeyle örtüşürse kaydedilmez. Panelde hangi bölgeyle ne kadar örtüştüğü yazar, ortak alan haritada taranır. **Yine de kaydet** o bölgelerle örtüşmeye izin verip kaydeder (aynı bölgeler için bir daha sorulmaz). **Son kayda dön** düzenlemeyi geri alır; hiç kaydedilmemiş yeni çizimde bu düğme **Çizimi sil** olur. Uyarıdan sonra düzenlemeyi sürdürüp çakışmayı gidermek de yeter: bir sonraki kayıt yeniden denetler.
 
+### Mesafe ölçme
+
+Araç çubuğundaki cetvel ya da <kbd>M</kbd>. Haritada noktaları tıkla; her parçanın uzunluğu ortasında, toplam uzunluk sağ üstteki kutuda yazar. İmleç son noktadan ayrılırken canlı parça da hesaba girer.
+
+- Uzaklıklar küresel (büyük daire, Turf `distance`), harita izdüşümünden etkilenmez.
+- Kutuda parça sayısı, son parçanın uzunluğu ve yönü (derece ve 16'lık pusula: K, KKD, KD…) ve baştan sona kuş uçuşu uzaklık yazar.
+- Çift tık ya da <kbd>Enter</kbd> bitirir; çizgi haritada kalır, **Sürdür** ile nokta eklemeye devam edilir. <kbd>Backspace</kbd> ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> son noktayı siler, <kbd>Esc</kbd> ya da **Temizle** ölçümü kaldırır.
+- **GeoJSON kopyala** ölçümü `LineString` olarak panoya koyar (`uzunluk_m` özelliğiyle).
+- Ölçerken bölgelerin üstüne de nokta konur; bölge seçilmez. Ölçüm sunucuya kaydedilmez.
+
 ### Geri al / yinele
 
 Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").

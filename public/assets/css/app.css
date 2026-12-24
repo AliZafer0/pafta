@@ -226,6 +226,12 @@ a { color: var(--parsel); }
 .konum .bag { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .konum .bag:hover { color: var(--secim); }
 .konum small { color: var(--soluk); }
+.olcum { left: auto; bottom: auto; top: calc(var(--kenar) + 12px); right: calc(var(--kenar) + 12px); max-width: 340px; padding-right: 12px; border-left: 1px solid var(--cizgi-koyu); border-top: 3px solid var(--secim); }
+.olcum .olcum-toplam { display: block; font: 600 22px/1.15 var(--dar); letter-spacing: 0.01em; }
+.olcum .dugmeler { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.harita.olcuyor, .harita.olcuyor .leaflet-interactive { cursor: crosshair; }
+.olcum-etiket { pointer-events: none; }
+.olcum-etiket span { position: absolute; transform: translate(-50%, -50%); padding: 1px 6px; border: 1px solid #b0306a; border-radius: 3px; background: rgba(255, 255, 255, 0.92); color: #1f2a2e; font: 600 12px/1.4 var(--dar); white-space: nowrap; }
 .konum .kapat { position: absolute; top: 6px; right: 6px; border: 0; background: none; color: var(--soluk); padding: 4px; }
 
 /* Antet: paftanın künyesi */
@@ -485,6 +491,7 @@ kbd { font: 600 12px var(--dar); padding: 2px 6px; border: 1px solid var(--cizgi
   .antet-ad, .kuzey { border-bottom: 0; }
   .antet-ad strong { font-size: 17px; }
   .konum { left: calc(var(--kenar) + 6px); right: calc(var(--kenar) + 6px); bottom: calc(var(--kenar) + 76px); max-width: none; }
+  .olcum { top: auto; }
   .araclar { top: calc(var(--kenar) + 80px); }
   .araclar button { width: 44px; height: 44px; }
   .yan { border-left: 0; border-top: 1px solid var(--cizgi); }
