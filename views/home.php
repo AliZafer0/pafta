@@ -27,6 +27,8 @@ $asset = static function (string $path): string {
     <symbol id="i-polygon" viewBox="0 0 24 24"><path d="M5 18 8 5l11 4-3 10z"/><circle cx="5" cy="18" r="1.6"/><circle cx="8" cy="5" r="1.6"/><circle cx="19" cy="9" r="1.6"/><circle cx="16" cy="19" r="1.6"/></symbol>
     <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
     <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 12h7.5"/><circle cx="12" cy="12" r="1.2"/></symbol>
+    <symbol id="i-corridor" viewBox="0 0 24 24"><path d="M3 18c4-1 5-7 9-8s5-5 9-6" stroke-dasharray="2 2.5"/><path d="M3 14.5c3.5-1 4.5-6.5 8.5-7.5S16 2.5 19.5 1.5M4.5 21.5c4-1 5.5-7 9.5-8s5-4.5 8.5-5.5"/></symbol>
+    <symbol id="i-buffer" viewBox="0 0 24 24"><path d="M8 8h8v8H8z"/><rect x="3.5" y="3.5" width="17" height="17" rx="5" stroke-dasharray="2.5 2.5"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
@@ -75,6 +77,7 @@ $asset = static function (string $path): string {
         <button type="button" data-arac="cokgen" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
         <button type="button" data-arac="dikdortgen" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
         <button type="button" data-arac="daire" aria-label="Daire çiz (C)" title="Daire çiz (C)"><svg class="ik" aria-hidden="true"><use href="#i-circle"/></svg></button>
+        <button type="button" data-arac="koridor" aria-label="Koridor çiz: çizgi boyunca tampon (K)" title="Koridor çiz: çizgi boyunca tampon (K)"><svg class="ik" aria-hidden="true"><use href="#i-corridor"/></svg></button>
         <button type="button" data-arac="olc" aria-pressed="false" aria-label="Mesafe ölç (M)" title="Mesafe ölç (M)"><svg class="ik" aria-hidden="true"><use href="#i-ruler"/></svg></button>
         <button type="button" data-arac="sigdir" aria-label="Bütün bölgeleri göster (F)" title="Bütün bölgeleri göster (F)"><svg class="ik" aria-hidden="true"><use href="#i-fit"/></svg></button>
         <button type="button" data-gecmis="geri" aria-label="Geri al (Ctrl+Z)" title="Geri al (Ctrl+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-undo"/></svg></button>
@@ -117,6 +120,8 @@ $asset = static function (string $path): string {
             <div><dt>Alan</dt><dd id="olcu-alan"></dd></div>
             <div><dt>Çevre</dt><dd id="olcu-cevre"></dd></div>
             <div class="genis daire-satir" id="olcu-daire" hidden><dt>Yarıçap</dt><dd><label class="yaricap"><input id="yaricap" type="number" min="0.5" max="1000000" step="any" inputmode="decimal" aria-label="Yarıçap (metre)"> m</label> <button type="button" class="kucuk" id="cokgene" title="Daireyi köşeleri sürüklenebilen 32 köşeli çokgene çevir">Çokgene çevir</button></dd></div>
+            <div class="genis daire-satir" id="olcu-koridor" hidden><dt>Koridor genişliği</dt><dd><label class="yaricap"><input id="koridor-m" type="number" min="1" max="200000" step="any" inputmode="decimal" aria-label="Koridor genişliği (metre)"> m</label></dd></div>
+            <div class="genis" id="olcu-kaynak" hidden><dt>Kaynak</dt><dd id="olcu-kaynak-dd"></dd></div>
             <div class="genis"><dt id="olcu-merkez-ad">Merkez</dt><dd><span id="olcu-merkez"></span> <button type="button" class="kucuk" id="merkez-kopyala" aria-label="Merkez koordinatını kopyala" title="Kopyala"><svg class="ik" aria-hidden="true"><use href="#i-copy"/></svg></button></dd></div>
           </dl>
           <fieldset class="stil">
@@ -136,6 +141,19 @@ $asset = static function (string $path): string {
             <button type="button" class="kucuk" id="kesisim-bul" title="Bu bölgeyle kesişen ya da ona değen bölgeleri bul (X)"><svg class="ik" aria-hidden="true"><use href="#i-overlap"/></svg> Kesişenleri bul</button>
             <div class="kesisim-sonuc" id="kesisim-sonuc" aria-live="polite" hidden></div>
           </div>
+          <fieldset class="tampon">
+            <legend><svg class="ik" aria-hidden="true"><use href="#i-buffer"/></svg> Tampon bölge</legend>
+            <div class="tampon-satir">
+              <label class="yaricap"><input id="tampon-m" type="number" min="0.1" max="100000" step="any" value="100" inputmode="decimal" aria-label="Tampon mesafesi (metre)"> m</label>
+              <select id="tampon-yon" aria-label="Yön">
+                <option value="dis">dışa</option>
+                <option value="ic">içe</option>
+              </select>
+              <label class="kutu"><input id="tampon-halka" type="checkbox"> yalnız halka</label>
+            </div>
+            <button type="button" class="kucuk" id="tampon-olustur" title="Bu bölgenin çevresinde ya da içinde yeni bir bölge oluştur (B)">Tampon bölge oluştur</button>
+            <p class="tampon-bilgi" id="tampon-bilgi" aria-live="polite"></p>
+          </fieldset>
           <details class="geojson">
             <summary>GeoJSON</summary>
             <pre id="geojson"></pre>
@@ -184,6 +202,8 @@ $asset = static function (string $path): string {
           <tr><td><kbd>P</kbd></td><td>Çokgen çiz (bitirmek için ilk noktaya tıkla)</td></tr>
           <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
           <tr><td><kbd>C</kbd></td><td>Daire çiz: merkeze bas, sürükle. Seçince merkezi taşı, kenardaki tutamaçla yarıçapı değiştir ya da yarıçapı metre olarak yaz</td></tr>
+          <tr><td><kbd>K</kbd></td><td>Koridor çiz: yolun, borunun, derenin çizgisini tıkla; çizgi boyunca verilen genişlikte bir bölge oluşur. Seçince genişliği değiştirebilirsin</td></tr>
+          <tr><td><kbd>B</kbd></td><td>Seçili bölgenin tamponu: mesafeyi yaz, dışa ya da içe, istersen yalnız halka; önizlemeyi gör, <kbd>Enter</kbd> ile oluştur</td></tr>
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
           <tr><td><kbd>M</kbd></td><td>Mesafe ölç: noktaları tıkla; çift tık ya da <kbd>Enter</kbd> bitirir, <kbd>Backspace</kbd> son noktayı siler, <kbd>Esc</kbd> temizler</td></tr>
           <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>

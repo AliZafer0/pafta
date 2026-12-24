@@ -516,3 +516,12 @@ kbd { font: 600 12px var(--dar); padding: 2px 6px; border: 1px solid var(--cizgi
 .yaricap input { width: 9.5em; height: 28px; padding: 0 6px; border: 1px solid var(--cizgi); border-radius: 3px; background: transparent; color: inherit; font: 600 15px/1 var(--dar); font-variant-numeric: tabular-nums; }
 .yaricap input:focus-visible { outline: 2px solid var(--murekkep); outline-offset: 1px; }
 .olcu .daire-satir .kucuk { margin-left: auto; }
+
+/* Tampon bölge */
+.tampon { margin: 14px 0 0; padding: 0; border: 0; }
+.tampon legend { display: flex; align-items: center; gap: 6px; padding: 0; margin-bottom: 8px; font: 600 15px var(--dar); }
+.tampon-satir { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.tampon-satir .yaricap input { width: 7em; }
+.tampon-satir select { height: 28px; border: 1px solid var(--cizgi); border-radius: 3px; background: transparent; color: inherit; font: inherit; }
+.tampon-satir .kutu { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+.tampon-bilgi { margin: 6px 0 0; min-height: 1.2em; font-size: 13px; opacity: 0.8; font-variant-numeric: tabular-nums; }

@@ -17,6 +17,9 @@ namespace Pafta\Zones;
  * - `meta`: JSON nesnesi, en çok 8 KB. `meta.shape` çizim aracının biçimidir; şimdilik yalnız daire:
  *   `{"type":"circle","center":[boylam,enlem],"radius_m":r}`. Aynı istekte geometri de gelmeli ve
  *   bu dairenin çokgeni olmalı (dış halkanın her köşesi merkezden r kadar uzakta).
+ *   `meta.buffer` bölgenin tampondan doğduğunu anlatır (bilgi içindir, geometriyle karşılaştırılmaz):
+ *   `{"source":"zone","distance_m":-50,"ring":true,"of":12,"of_name":"Parsel"}` ya da koridor için
+ *   `{"source":"line","distance_m":10,"line":[[boylam,enlem],…]}` (yarı genişlik, 2–300 nokta).
  *
  * Sınır kutusu ve merkez veritabanında geometriden türetilir; istemciden alınmaz.
  */
@@ -25,6 +28,8 @@ final class ZoneInput
     public const MAX_POINTS = 10_000;
     public const DASH_PATTERNS = ['6 6', '2 8', '12 6 2 6'];
     public const MAX_RADIUS_M = 1_000_000;
+    public const MAX_BUFFER_M = 100_000;
+    public const MAX_LINE_POINTS = 300;
     /** Köşelerin yarıçaptan sapma payı: yuvarlama ve küre/elipsoit farkı için. */
     private const RADIUS_TOLERANCE = 0.005;
     private const EARTH_RADIUS_M = 6_371_008.8;
@@ -139,6 +144,8 @@ final class ZoneInput
                 $json = self::encode((object) $meta);
                 if (strlen($json) > 8192) {
                     $this->errors[] = 'meta: en çok 8 KB';
+                } elseif (array_key_exists('buffer', $meta) && ($bufferError = self::bufferError($meta['buffer'])) !== null) {
+                    $this->errors[] = 'meta.buffer: ' . $bufferError;
                 } elseif (array_key_exists('shape', $meta)) {
                     $geometry = $in['geometry'] ?? null;
                     $error = is_array($geometry) && self::geometryError($geometry) === null
@@ -155,6 +162,52 @@ final class ZoneInput
                 }
             }
         }
+    }
+
+    /** Tampon bilgisi geçerliyse null, değilse hatanın açıklaması. */
+    public static function bufferError(mixed $b): ?string
+    {
+        if (!is_array($b) || array_is_list($b)) {
+            return 'nesne olmalı';
+        }
+        $source = $b['source'] ?? null;
+        if ($source !== 'zone' && $source !== 'line') {
+            return 'source "zone" ya da "line" olmalı';
+        }
+        $allowed = $source === 'zone' ? ['source', 'distance_m', 'ring', 'of', 'of_name'] : ['source', 'distance_m', 'line'];
+        $unknown = array_diff(array_keys($b), $allowed);
+        if ($unknown !== []) {
+            return 'bilinmeyen alan: ' . implode(', ', $unknown);
+        }
+        $d = $b['distance_m'] ?? null;
+        if (!self::isNumber($d) || $d == 0 || abs($d) > self::MAX_BUFFER_M || ($source === 'line' && $d < 0)) {
+            return $source === 'line'
+                ? 'distance_m 0 ile ' . self::MAX_BUFFER_M . ' arasında olmalı (koridorun yarı genişliği)'
+                : 'distance_m sıfır olmayan, mutlak değeri en çok ' . self::MAX_BUFFER_M . ' olan bir sayı olmalı';
+        }
+        if ($source === 'zone') {
+            if (array_key_exists('ring', $b) && !is_bool($b['ring'])) {
+                return 'ring true ya da false olmalı';
+            }
+            if (array_key_exists('of', $b) && $b['of'] !== null && (!is_int($b['of']) || $b['of'] < 1)) {
+                return 'of pozitif bir tam sayı ya da null olmalı';
+            }
+            if (array_key_exists('of_name', $b) && (!is_string($b['of_name']) || mb_strlen($b['of_name']) > 190)) {
+                return 'of_name en çok 190 karakterlik bir metin olmalı';
+            }
+            return null;
+        }
+        $line = $b['line'] ?? null;
+        if (!is_array($line) || !array_is_list($line) || count($line) < 2 || count($line) > self::MAX_LINE_POINTS) {
+            return 'line 2–' . self::MAX_LINE_POINTS . ' noktalık bir dizi olmalı';
+        }
+        foreach ($line as $p) {
+            if (!is_array($p) || count($p) !== 2 || !array_is_list($p) || !self::isNumber($p[0]) || !self::isNumber($p[1])
+                || abs($p[0]) > 180 || abs($p[1]) > 90) {
+                return 'line noktaları [boylam, enlem] olmalı';
+            }
+        }
+        return null;
     }
 
     /**

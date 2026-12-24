@@ -187,6 +187,17 @@ Araç çubuğundaki daire ya da <kbd>C</kbd>. Merkeze bas ve sürükle; yarıça
 - **Düzenleme:** Seçili dairede köşe tutamaçları yerine iki tutamaç çıkar: ortadaki merkezi taşır, kenardaki yarıçapı değiştirir. Yarıçap panelde metre olarak da yazılabilir (0,5 m ile 1000 km arası). **Çokgene çevir** daireyi köşeleri sürüklenebilen 32 köşeli bir çokgene indirir. Hepsi geri alınabilir.
 - **İçe ve dışa aktarma:** GeoJSON'da `shape` özelliği olarak, KML'de `ExtendedData` içinde JSON metni olarak gider ve geri alınınca yine daire olur. Başka bir kaynaktan gelen ve geometriye uymayan `shape` özelliği kaydı reddettirmez: atılır, uyarı verilir, bölge düz çokgen olarak alınır.
 
+### Tampon bölge ve koridor
+
+Bir bölgenin çevresinde belli bir mesafedeki alan (ör. bir dere yatağının 50 m'lik koruma bandı) ya da bir yolun iki yanındaki şerit, elle çizilmeden oluşturulur.
+
+- **Seçili bölgenin tamponu:** Paneldeki **Tampon bölge** bölümü ya da <kbd>B</kbd>. Mesafe metre olarak yazılır (en çok 100 km), **dışa** ya da **içe** seçilir. Harita kesik çizgili bir önizleme ve alanı gösterir; **Tampon bölge oluştur** (ya da <kbd>Enter</kbd>) onu yeni bir bölge olarak kaydeder. Yeni bölgenin adı kaynağın adından gelir, rengi kaynağınkidir, çizgisi kesiktir.
+- **Yalnız halka:** Dışa tamponda kaynak bölge çıkarılır, geriye bölgeyi saran şerit kalır. İçe tamponda bölgenin kenarı boyunca içeride kalan şerit kalır. Sonuç delikli bir çokgendir.
+- **Koridor:** Araç çubuğundaki koridor aracı ya da <kbd>K</kbd>. Yolun, borunun ya da derenin çizgisi tıklanır (en çok 300 nokta). Çizgi boyunca, uçları yuvarlak, son kullanılan genişlikte (ilk seferde 20 m) bir bölge oluşur. Seçili koridorun genişliği panelden değiştirilir. Koridor çizgisinden türediği için köşe tutamaçları çıkmaz.
+- **Hesap:** Tampon tarayıcıda [Turf](https://turfjs.org/)'ün `buffer` işleviyle alınır. Geometri merkezine göre azimut eşuzaklık izdüşümüne çevrilir, JSTS ile tamponlanır ve geri çevrilir. Böylece girinti çıkıntılar, birbirine değen kollar ve içe tamponda ikiye bölünen parçalar doğru çözülür; sonuç gerekirse MultiPolygon olur. Tamponun tümüyle sildiği içe tampon reddedilir. Köşe sayısı 5 000'i aşarsa sonuç sadeleştirilir. Halka için `turf.difference` kullanılır.
+- **Örtüşme:** Halka olmayan tampon kaynağıyla örtüşür; bu bilinçli bir örtüşme sayılır ve sorulmaz. Başka bölgelerle örtüşürse her zamanki uyarı çıkar.
+- **Kaynak bilgisi:** `meta.buffer` alanında durur: bölge tamponu için `{"source": "zone", "distance_m": -200, "ring": true, "of": 12, "of_name": "Parsel"}`, koridor için `{"source": "line", "distance_m": 10, "line": [[boylam, enlem], …]}` (`distance_m` koridorun yarı genişliğidir). Sunucu bu alanın biçimini denetler (kaynak türü, mesafe sınırı, 2–300 noktalık çizgi, bilinmeyen alan yok), ama geometriyle karşılaştırmaz: bilgi içindir. Panelde "Kaynak" satırı olarak görünür.
+
 ### Geri al / yinele
 
 Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").

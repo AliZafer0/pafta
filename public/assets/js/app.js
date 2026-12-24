@@ -149,6 +149,8 @@
     };
   }
 
+  /** Koridor: çizgiden türeyen bölge; köşeleriyle değil genişliğiyle düzenlenir. */
+  const koridorMu = (z) => z.meta?.buffer?.source === 'line' && Array.isArray(z.meta.buffer.line);
   function addZone({ layer, name, style, dbId, ref, shape = null, meta }) {
     const id = `z${++seq}`;
     const geometry = layer.toGeoJSON().geometry;
@@ -204,6 +206,7 @@
 
   // ---------- Seçim ve panel ----------
   function select(id, { focus = false } = {}) {
+    tamponTemizle();
     const prev = zones.get(selectedId);
     if (prev) {
       prev.layer.editing?.disable();
@@ -217,7 +220,8 @@
       applyStyle(z);
       z.layer.bringToFront();
       if (z.shape) daireDuzenleAc(z);
-      else z.layer.editing?.enable();
+      // koridor çizgisinden türer: köşeleri tek tek değil, genişliğiyle düzenlenir
+      else if (!koridorMu(z)) z.layer.editing?.enable();
       if (focus) map.fitBounds(z.layer.getBounds(), { padding: [60, 60], maxZoom: 17, animate: !reduceMotion });
     }
     if (overlapFor && overlapFor !== selectedId) clearOverlaps();
@@ -242,6 +246,13 @@
     $('#olcu-daire').hidden = !z.shape;
     if (z.shape && document.activeElement !== yaricapInput) yaricapInput.value = z.shape.radius_m;
     $('#olcu-merkez-ad').textContent = z.shape ? 'Merkez' : 'Ağırlık merkezi';
+    const tb = z.meta?.buffer;
+    $('#olcu-koridor').hidden = !(tb?.source === 'line' && Array.isArray(tb.line));
+    if (tb?.source === 'line' && document.activeElement !== koridorInput) koridorInput.value = Math.abs(tb.distance_m) * 2;
+    $('#olcu-kaynak').hidden = tb?.source !== 'zone';
+    if (tb?.source === 'zone') {
+      $('#olcu-kaynak-dd').textContent = `“${tb.of_name || 'bölge'}” için ${fmtLength(Math.abs(tb.distance_m))} ${tb.distance_m < 0 ? 'içe' : 'dışa'} tampon${tb.ring ? ', halka' : ''}`;
+    }
     $('#geojson').textContent = JSON.stringify(z.geometry, null, 2);
     for (const btn of document.querySelectorAll('#renkler button')) btn.setAttribute('aria-checked', String(btn.dataset.renk === z.style.stroke));
     $('#stil-dolgu').value = z.style.fillOpacity;
@@ -528,6 +539,115 @@
     toast('Daire 32 köşeli çokgene çevrildi; köşelerini sürükleyebilirsin.');
   });
 
+  // ---------- Tampon bölge ve koridor ----------
+  // turf.buffer geometriyi merkezine göre azimut eşuzaklık izdüşümüne çevirir, JSTS ile tamponlar ve geri çevirir:
+  // girinti çıkıntılar, birleşen kollar ve içe tamponda bölünen parçalar doğru çözülür. Negatif mesafe içe doğrudur.
+  const TAMPON_MAX = 100_000;      // m; sunucudaki sınırla aynı
+  const TAMPON_KOSE = 5_000;       // sunucu 10 000 kabul eder; payı kalsın
+  const KORIDOR_NOKTA = 300;
+  let koridorGenislik = 20;
+  const ozellik = (geometry) => ({ type: 'Feature', geometry, properties: {} });
+  const koseSayisi = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).flat().reduce((t, h) => t + h.length, 0);
+  const yuvarla = (g) => JSON.parse(JSON.stringify(g, (k, v) => (typeof v === 'number' ? +v.toFixed(7) : v)));
+
+  /** Geometrinin d metrelik tamponu (Polygon ya da MultiPolygon); halka: kaynak bölge çıkarılır. Sonuç yoksa null. */
+  function tamponGeometri(geometry, d, halka = false) {
+    let f = turf.buffer(ozellik(geometry), d, { units: 'meters', steps: 8 });
+    if (!f?.geometry) return null;
+    if (halka) {
+      // dışa: tampon − bölge (bölgeyi saran şerit); içe: bölge − tampon (kenar boyunca şerit)
+      f = turf.difference(turf.featureCollection(d > 0 ? [f, ozellik(geometry)] : [ozellik(geometry), f]));
+      if (!f?.geometry) return null;
+    }
+    let g = f.geometry;
+    if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') return null;
+    // çok köşeli sonuç: sunucu sınırının altına inene dek sadeleştir
+    for (let tol = 1e-6; koseSayisi(g) > TAMPON_KOSE && tol < 0.1; tol *= 2) {
+      g = turf.simplify(ozellik(f.geometry), { tolerance: tol, highQuality: true }).geometry;
+    }
+    return yuvarla(g);
+  }
+
+  const tamponM = $('#tampon-m');
+  const tamponYon = $('#tampon-yon');
+  const tamponHalka = $('#tampon-halka');
+  const tamponBilgi = $('#tampon-bilgi');
+  const tamponKatman = L.layerGroup().addTo(map);
+  let tamponZaman = 0;
+  function tamponTemizle() {
+    clearTimeout(tamponZaman);
+    tamponKatman.clearLayers();
+    if (tamponBilgi) tamponBilgi.textContent = '';
+  }
+  function tamponGirdisi() {
+    const m = Number(tamponM.value.replace(',', '.'));
+    if (!(m > 0 && m <= TAMPON_MAX)) return null;
+    return { d: tamponYon.value === 'ic' ? -m : m, halka: tamponHalka.checked };
+  }
+  function tamponOnizle() {
+    tamponTemizle();
+    const z = zones.get(selectedId);
+    const gir = tamponGirdisi();
+    if (!z) return;
+    if (!gir) return void (tamponBilgi.textContent = `Mesafe 0 ile ${num(TAMPON_MAX / 1000)} km arasında olmalı.`);
+    const g = tamponGeometri(z.geometry, gir.d, gir.halka);
+    if (!g) return void (tamponBilgi.textContent = 'Bu mesafede içe tampon bölgeyi tümüyle siliyor.');
+    L.geoJSON(ozellik(g), {
+      interactive: false,
+      style: { color: z.style.stroke, weight: 2, dashArray: '6 6', fillColor: z.style.stroke, fillOpacity: 0.08 },
+    }).addTo(tamponKatman);
+    const parca = g.type === 'MultiPolygon' ? ` · ${g.coordinates.length} parça` : '';
+    tamponBilgi.textContent = `Önizleme: ${fmtArea(turf.area(g))}${parca}`;
+  }
+  const tamponPlanla = () => {
+    clearTimeout(tamponZaman);
+    tamponZaman = setTimeout(tamponOnizle, 150);
+  };
+  for (const el of [tamponM, tamponYon, tamponHalka]) el.addEventListener('input', tamponPlanla);
+  tamponM.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') $('#tampon-olustur').click();
+  });
+  $('#tampon-olustur').addEventListener('click', () => {
+    const z = zones.get(selectedId);
+    const gir = tamponGirdisi();
+    if (!z) return;
+    if (!gir) return toast(`Mesafe 0 ile ${num(TAMPON_MAX / 1000)} km arasında olmalı.`);
+    const g = tamponGeometri(z.geometry, gir.d, gir.halka);
+    if (!g) return toast('Bu mesafede içe tampon bölgeyi tümüyle siliyor; mesafeyi küçült.');
+    const ad = `${z.name} · ${fmtLength(Math.abs(gir.d))} ${gir.d < 0 ? 'içe ' : ''}tampon${gir.halka ? ' (halka)' : ''}`.slice(0, 190);
+    const meta = { buffer: { source: 'zone', distance_m: gir.d, ring: gir.halka, of: z.dbId ?? null, of_name: z.name.slice(0, 190) } };
+    const style = { ...clone(z.style), dashArray: '6 6', fillOpacity: Math.min(z.style.fillOpacity ?? 0.2, 0.12) };
+    const yeni = addZone({ layer: layerFromGeometry(g), name: ad, style, meta });
+    // tampon kaynağıyla örtüşür (halka değilse); bu bilinçli bir örtüşme
+    if (z.dbId) yeni.okOverlaps.add(z.dbId);
+    undoStack.record({ kind: 'ciz', ref: yeni.ref, label: `${ad} oluşturma`, snapshot: { name: ad, geometry: yeni.geometry, style: clone(yeni.style), shape: null } });
+    tamponTemizle();
+    select(yeni.id);
+    save(yeni.id);
+    toast(`Tampon bölge oluşturuldu: ${fmtArea(yeni.metrics.area)}.`);
+  });
+
+  const koridorInput = $('#koridor-m');
+  koridorInput.addEventListener('change', () => {
+    const z = zones.get(selectedId);
+    const tb = z?.meta?.buffer;
+    const w = Number(koridorInput.value.replace(',', '.'));
+    if (tb?.source !== 'line') return;
+    if (!(w >= 1 && w <= TAMPON_MAX * 2)) {
+      toast(`Genişlik 1 m ile ${num(TAMPON_MAX * 2 / 1000)} km arasında olmalı.`);
+      koridorInput.value = Math.abs(tb.distance_m) * 2;
+      return;
+    }
+    const g = tamponGeometri({ type: 'LineString', coordinates: tb.line }, w / 2);
+    if (!g) return;
+    koridorGenislik = w;
+    z.meta = { ...z.meta, buffer: { ...tb, distance_m: w / 2 } };
+    daireUygula(z, null, 'koridor genişliği', g);
+  });
+  koridorInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') koridorInput.blur();
+  });
+
   // ---------- Çizim ----------
   let drawer = null;
   const hint = (t) => ($('#ipucu').textContent = t);
@@ -545,12 +665,15 @@
         ? new L.Draw.Polygon(map, { allowIntersection: false, showArea: false, shapeOptions: shapeOptions() })
         : kind === 'daire'
           ? new L.Draw.Circle(map, { showRadius: true, metric: true, feet: false, shapeOptions: shapeOptions() })
-          : new L.Draw.Rectangle(map, { showArea: false, shapeOptions: shapeOptions() });
+          : kind === 'koridor'
+            ? new L.Draw.Polyline(map, { metric: true, feet: false, showLength: true, shapeOptions: { ...shapeOptions(), fill: false } })
+            : new L.Draw.Rectangle(map, { showArea: false, shapeOptions: shapeOptions() });
     drawer.enable();
     setTool(kind);
     hint({
       cokgen: 'Köşeleri tıkla; bitirmek için ilk noktaya tıkla. Esc ile vazgeç.',
       daire: 'Merkeze bas ve sürükle; yarıçap imlecin yanında yazar. Esc ile vazgeç.',
+      koridor: `Yolun, borunun ya da derenin çizgisini tıkla; bitirmek için son noktaya yeniden tıkla. Koridor ${num(koridorGenislik)} m genişliğinde olur, sonra değiştirebilirsin. Esc ile vazgeç.`,
     }[kind] || 'Sürükleyerek dikdörtgen çiz. Esc ile vazgeç.');
   }
   function stopDraw() {
@@ -566,12 +689,23 @@
     const n = zones.size + 1;
     let layer = e.layer;
     let shape = null;
+    let meta = {};
+    let ad = `Bölge ${n}`;
     if (e.layerType === 'circle') {
       if (layer.getRadius() < 0.5) return toast('Daire çok küçük: merkeze basıp sürükle.');
       shape = daireBicim(layer.getLatLng(), layer.getRadius());
       layer = L.polygon(coordsOf(daireGeometri(shape.center, shape.radius_m)));
+    } else if (e.layerType === 'polyline') {
+      const line = layer.getLatLngs().map((p) => [+p.lng.toFixed(7), +p.lat.toFixed(7)]);
+      if (line.length < 2 || turf.length(turf.lineString(line), { units: 'meters' }) < 1) return toast('Koridor çizgisi çok kısa.');
+      if (line.length > KORIDOR_NOKTA) return toast(`Koridor çizgisi en çok ${KORIDOR_NOKTA} nokta olabilir.`);
+      const g = tamponGeometri({ type: 'LineString', coordinates: line }, koridorGenislik / 2);
+      if (!g) return toast('Koridor oluşturulamadı.');
+      layer = layerFromGeometry(g);
+      meta = { buffer: { source: 'line', distance_m: koridorGenislik / 2, line } };
+      ad = `Koridor ${n}`;
     }
-    const z = addZone({ layer, name: `Bölge ${n}`, style: clone(DEFAULT_STYLE), shape, meta: {} });
+    const z = addZone({ layer, name: ad, style: clone(DEFAULT_STYLE), shape, meta });
     undoStack.record({ kind: 'ciz', ref: z.ref, label: `${z.name} çizimi`, snapshot: { name: z.name, geometry: z.geometry, style: clone(z.style), shape } });
     select(z.id);
     save(z.id);
@@ -1016,7 +1150,7 @@
       if (z.shape) daireDuzenleAc(z);
       else {
         daireDuzenleKapat();
-        z.layer.editing?.enable();
+        if (!koridorMu(z)) z.layer.editing?.enable();
       }
     } else if (editing) z.layer.editing.enable();
     z.metrics = metrics(geometry);
@@ -1824,6 +1958,13 @@
     if (key === 'p') startDraw('cokgen');
     else if (key === 'r') startDraw('dikdortgen');
     else if (key === 'c') startDraw('daire');
+    else if (key === 'k') startDraw('koridor');
+    else if (key === 'b' && selectedId) {
+      e.preventDefault();
+      $('#tampon-m').focus();
+      $('#tampon-m').select();
+      tamponOnizle();
+    }
     else if (key === 'f') fitAll();
     else if (key === 'i') fileInput.click();
     else if (key === 'e') openExport();

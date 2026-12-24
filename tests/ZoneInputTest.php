@@ -131,6 +131,44 @@ final class ZoneInputTest extends TestCase
         self::assertTrue(ZoneInput::forUpdate(['meta' => ['not' => 'x']])->ok());
     }
 
+    public function testBufferMetaIsValidated(): void
+    {
+        $ok = [
+            ['source' => 'zone', 'distance_m' => 100, 'ring' => true, 'of' => 12, 'of_name' => 'Parsel'],
+            ['source' => 'zone', 'distance_m' => -25.5, 'of' => null],
+            ['source' => 'line', 'distance_m' => 10, 'line' => [[30.7, 36.9], [30.71, 36.905]]],
+        ];
+        foreach ($ok as $b) {
+            $in = ZoneInput::forCreate(['geometry' => self::SQUARE, 'meta' => ['buffer' => $b]]);
+            self::assertTrue($in->ok(), implode('; ', $in->errors));
+            self::assertSame($b, json_decode($in->values['meta_json'], true)['buffer']);
+        }
+        // geometrisiz güncellemede de bilgi olarak kabul edilir (geometriyle karşılaştırılmaz)
+        self::assertTrue(ZoneInput::forUpdate(['meta' => ['buffer' => $ok[0]]])->ok());
+
+        $bad = [
+            'liste' => [1, 2],
+            'kaynak' => ['source' => 'point', 'distance_m' => 5],
+            'sıfır' => ['source' => 'zone', 'distance_m' => 0],
+            'çok uzak' => ['source' => 'zone', 'distance_m' => -100_001],
+            'metin mesafe' => ['source' => 'zone', 'distance_m' => '100'],
+            'halka metin' => ['source' => 'zone', 'distance_m' => 5, 'ring' => 'evet'],
+            'kimlik' => ['source' => 'zone', 'distance_m' => 5, 'of' => 0],
+            'uzun ad' => ['source' => 'zone', 'distance_m' => 5, 'of_name' => str_repeat('ş', 191)],
+            'fazla alan' => ['source' => 'zone', 'distance_m' => 5, 'line' => [[1, 1], [2, 2]]],
+            'koridor içe' => ['source' => 'line', 'distance_m' => -5, 'line' => [[1, 1], [2, 2]]],
+            'tek nokta' => ['source' => 'line', 'distance_m' => 5, 'line' => [[1, 1]]],
+            'çok nokta' => ['source' => 'line', 'distance_m' => 5, 'line' => array_fill(0, 301, [1, 1])],
+            'enlem' => ['source' => 'line', 'distance_m' => 5, 'line' => [[1, 1], [2, 91]]],
+            'nokta biçimi' => ['source' => 'line', 'distance_m' => 5, 'line' => [[1, 1], ['x' => 2, 'y' => 2]]],
+        ];
+        foreach ($bad as $why => $b) {
+            $in = ZoneInput::forCreate(['geometry' => self::SQUARE, 'meta' => ['buffer' => $b]]);
+            self::assertFalse($in->ok(), $why);
+            self::assertStringStartsWith('meta.buffer: ', $in->errors[0], $why);
+        }
+    }
+
     public function testImportShapeAcceptsJsonTextAndDropsMismatch(): void
     {
         $g = self::circle(29, 41, 500);
