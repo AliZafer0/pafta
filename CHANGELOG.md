@@ -6,6 +6,7 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Eklendi
 
+- Daire çizimi (<kbd>C</kbd>): merkeze bas ve sürükle. Daire 96 köşeli jeodezik çokgen olarak saklanır, merkez ve yarıçap `meta.shape`'te durur. Seçili dairede merkez ve yarıçap tutamaçları, panelde metreyle yarıçap alanı ve **Çokgene çevir** (32 köşe). Sunucu `meta.shape`'i geometriyle karşılaştırır, uymazsa `422` döner. GeoJSON/KML ile gidip gelir; içe aktarılan dosyadaki uymayan `shape` özelliği atılır ve uyarı verilir. Leaflet.draw imleç ipuçları Türkçe.
 - Mesafe ölçme aracı (cetvel, <kbd>M</kbd>): tıklanan noktalar arasında küresel uzaklık, parça etiketleri, toplam, son parçanın yönü, kuş uçuşu uzaklık; çift tık/<kbd>Enter</kbd> bitirir, <kbd>Backspace</kbd> son noktayı siler, **GeoJSON kopyala**.
 - Geri al / yinele: araç çubuğunda iki düğme, <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd>. Çizim, silme, köşe düzenlemesi, son kayda dönüş, ad ve stil adımları (son 100) sunucuya yazılarak geri alınır. Silinen bölge geri getirilince yeni kimlik alır; komutlar bölgeyi kalıcı bir tutamakla izler, haritadan kalkmış bölge sunucudan açılır. Çokgen çizerken <kbd>Ctrl</kbd>+<kbd>Z</kbd> son köşeyi siler.
 - Kaydetmeden önce çakışma denetimi: `POST`/`PUT /api/v1/zones` gövdesinde `on_overlap: "reject"` verilirse başka bölgeyle örtüşen geometri kaydedilmez, `409 overlap` döner (`message`, `blocking`, `intersections`). `allow_overlap_with` kullanıcının onayladığı bölgelere izin verir. Arayüz her kaydı bu denetimle yapar: panelde uyarı, ortak alan haritada taranır; **Yine de kaydet**, **Son kayda dön** ya da yeni çizimde **Çizimi sil**.
@@ -37,6 +38,7 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Düzeltildi
 
+- Geri alınan ya da yeniden çizilen bölgede köşe tutamaçları eski köşelerde çıkıyordu: Leaflet.draw'ın düzenleyicisi eski nokta dizisini tutuyordu. Artık yeni geometri düzenleyiciye bildiriliyor.
 - Harita kıpırdayınca iptal edilen bölge isteği, gövdesi okunurken kesilirse başarılı sayılıyor ve "Bölgeler yüklenemedi: data.items is not iterable" uyarısı çıkıyordu.
 - Köşe sürüklenip bırakılınca haritaya giden tık bölge seçimini düşürüyor, köşe düzenlemesi kapanıyordu.
 - Demo uyarısı olmayan kurulumlarda harita tam boy olmuyor, sağ panelin içeriği kadar kısalıyordu.

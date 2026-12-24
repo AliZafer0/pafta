@@ -149,14 +149,17 @@
     };
   }
 
-  function addZone({ layer, name, style, dbId, ref }) {
+  function addZone({ layer, name, style, dbId, ref, shape = null, meta }) {
     const id = `z${++seq}`;
     const geometry = layer.toGeoJSON().geometry;
     const z = { id, dbId, name, layer, geometry, metrics: metrics(geometry), style: { ...DEFAULT_STYLE, ...style } };
+    z.shape = shape; // daire: {type:'circle', center:[boylam, enlem], radius_m}; geometri onun çokgenidir
+    if (meta !== undefined) z.meta = meta ?? {}; // sunucudaki meta (bilinmiyorsa gönderilmez, ezilmez)
     z.ref = ref ?? (dbId && refsByDb.get(dbId)) ?? { id, dbId: dbId ?? null };
     z.ref.id = id;
     if (dbId) refsByDb.set(dbId, z.ref);
     z.savedGeometry = dbId ? geometry : null; // çakışmada "geri al" buna döner
+    z.savedShape = shape;
     z.okOverlaps = new Set(); // kullanıcının örtüşmesine izin verdiği bölgeler (veritabanı kimliği)
     z.conflict = null;
     zones.set(id, z);
@@ -204,6 +207,7 @@
     const prev = zones.get(selectedId);
     if (prev) {
       prev.layer.editing?.disable();
+      daireDuzenleKapat();
       selectedId = null;
       applyStyle(prev);
     }
@@ -212,7 +216,8 @@
     if (z) {
       applyStyle(z);
       z.layer.bringToFront();
-      z.layer.editing?.enable();
+      if (z.shape) daireDuzenleAc(z);
+      else z.layer.editing?.enable();
       if (focus) map.fitBounds(z.layer.getBounds(), { padding: [60, 60], maxZoom: 17, animate: !reduceMotion });
     }
     if (overlapFor && overlapFor !== selectedId) clearOverlaps();
@@ -234,6 +239,9 @@
     $('#olcu-alan').innerHTML = `${esc(fmtArea(z.metrics.area))}${z.metrics.area >= 10_000 ? ` <small>${esc(num(z.metrics.area))} m²</small>` : ''}`;
     $('#olcu-cevre').textContent = fmtLength(z.metrics.perimeter);
     $('#olcu-merkez').textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+    $('#olcu-daire').hidden = !z.shape;
+    if (z.shape && document.activeElement !== yaricapInput) yaricapInput.value = z.shape.radius_m;
+    $('#olcu-merkez-ad').textContent = z.shape ? 'Merkez' : 'Ağırlık merkezi';
     $('#geojson').textContent = JSON.stringify(z.geometry, null, 2);
     for (const btn of document.querySelectorAll('#renkler button')) btn.setAttribute('aria-checked', String(btn.dataset.renk === z.style.stroke));
     $('#stil-dolgu').value = z.style.fillOpacity;
@@ -336,10 +344,16 @@
     }
     const sent = z.geometry;
     // Sunucu kaydetmeden önce çakışmaya bakar; izin verilmemiş bir bölgeyle ortak alan varsa 409 döner, kayıt yapılmaz.
-    const body = JSON.stringify({
+    const payload = {
       name: z.name, geometry: sent, area_m2: z.metrics.area, style: z.style,
       on_overlap: 'reject', allow_overlap_with: [...z.okOverlaps],
-    });
+    };
+    // meta yalnız biliniyorsa ya da biçim varsa gider: öteki alanları (içe aktarılan özellikler) ezmesin
+    if (z.meta !== undefined || z.shape) {
+      const { shape: _eski, ...rest } = z.meta || {};
+      payload.meta = z.shape ? { ...rest, shape: z.shape } : rest;
+    }
+    const body = JSON.stringify(payload);
     try {
       const data = z.dbId
         ? await api(`/api/v1/zones/${z.dbId}`, { method: 'PUT', body })
@@ -349,6 +363,8 @@
       z.ref.dbId = data.id;
       refsByDb.set(data.id, z.ref);
       z.savedGeometry = sent;
+      z.savedShape = payload.meta ? payload.meta.shape ?? null : z.shape;
+      if (payload.meta) z.meta = payload.meta;
       if (z.conflict) hideConflict(z);
       byDb.set(z.dbId, z);
       z.savedAt = performance.now();
@@ -393,7 +409,7 @@
     if (timers.has(id)) await save(id); // bekleyen düzenleme önce yazılsın: geri alınca aynısı gelsin
     timers.delete(id);
     await z._saving;
-    const snapshot = { name: z.name, geometry: z.geometry, style: clone(z.style) };
+    const snapshot = { name: z.name, geometry: z.geometry, style: clone(z.style), shape: z.shape };
     try {
       if (z.dbId) {
         await api(`/api/v1/zones/${z.dbId}`, { method: 'DELETE' });
@@ -417,6 +433,101 @@
   }
   $('#sil').addEventListener('click', () => askDelete(selectedId));
 
+  // Leaflet.draw'ın imleç yanı ipuçları
+  Object.assign(L.drawLocal.draw.handlers.circle, { radius: 'Yarıçap', tooltip: { start: 'Merkeze bas ve sürükle.' } });
+  L.drawLocal.draw.handlers.simpleshape.tooltip.end = 'Bırakınca biter.';
+  L.drawLocal.draw.handlers.rectangle.tooltip.start = 'Bir köşeye bas ve sürükle.';
+  Object.assign(L.drawLocal.draw.handlers.polygon.tooltip, { start: 'İlk köşeyi tıkla.', cont: 'Sonraki köşeyi tıkla.', end: 'Sonraki köşe ya da bitirmek için ilk nokta.' });
+  L.drawLocal.draw.handlers.polyline.error = '<strong>Olmaz:</strong> kenarlar kesişemez.';
+
+  // ---------- Daire ----------
+  // Daire, merkezinden her yöne yarıçap kadar giden 96 noktalı jeodezik çokgen olarak saklanır: alan, çakışma
+  // ve dışa aktarma çokgenle çalışır. Merkez ve yarıçap meta.shape'te durur; düzenleme onlarla yapılır.
+  const DUNYA_R = 6371008.8;
+  const DAIRE_KOSE = 96;
+  const DAIRE_MAX = 1_000_000;
+  function daireGeometri([lon, lat], r, n = DAIRE_KOSE) {
+    const d = r / DUNYA_R;
+    const p1 = (lat * Math.PI) / 180;
+    const l1 = (lon * Math.PI) / 180;
+    const ring = [];
+    for (let i = 0; i < n; i++) {
+      const b = ((360 - (i * 360) / n) * Math.PI) / 180; // saat yönünün tersine: GeoJSON dış halka kuralı
+      const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+      const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+      ring.push([+((l2 * 180) / Math.PI).toFixed(7), +((p2 * 180) / Math.PI).toFixed(7)]);
+    }
+    ring.push(ring[0]);
+    return { type: 'Polygon', coordinates: [ring] };
+  }
+  const daireBicim = (latlng, r) => ({
+    type: 'circle',
+    center: [+latlng.lng.toFixed(7), +latlng.lat.toFixed(7)],
+    radius_m: Math.round(Math.min(DAIRE_MAX, Math.max(0.5, r)) * 100) / 100,
+  });
+  const coordsOf = (g) => L.GeoJSON.coordsToLatLngs(g.coordinates, g.type === 'MultiPolygon' ? 2 : 1);
+
+  /** Seçili dairenin merkez ve yarıçap tutamaçları: görünmez bir L.Circle'ın Leaflet.draw düzenleyicisi. */
+  let daireTutamac = null;
+  function daireDuzenleAc(z) {
+    daireDuzenleKapat();
+    const [lon, lat] = z.shape.center;
+    const c = L.circle([lat, lon], { radius: z.shape.radius_m, opacity: 0, fillOpacity: 0, interactive: false });
+    c.addTo(map);
+    c.editing.enable();
+    const izle = (e) => {
+      if (e.layer !== c) return;
+      z.layer.setLatLngs(coordsOf(daireGeometri([c.getLatLng().lng, c.getLatLng().lat], c.getRadius())));
+    };
+    map.on('draw:editmove draw:editresize', izle);
+    c.on('edit', () => {
+      const shape = daireBicim(c.getLatLng(), c.getRadius());
+      daireUygula(z, shape, 'daire düzenlemesi');
+    });
+    daireTutamac = { c, z, izle };
+  }
+  function daireDuzenleKapat() {
+    if (!daireTutamac) return;
+    map.off('draw:editmove draw:editresize', daireTutamac.izle);
+    daireTutamac.c.editing.disable();
+    map.removeLayer(daireTutamac.c);
+    daireTutamac = null;
+  }
+  /** Bölgenin biçimini ve geometrisini değiştirir, geçmişe yazar, kaydeder. shape null: düz çokgen. */
+  function daireUygula(z, shape, label, geometry = shape ? daireGeometri(shape.center, shape.radius_m) : z.geometry) {
+    const before = z.geometry;
+    const shapeBefore = z.shape;
+    vertexAt = performance.now();
+    restoreGeometry(z, geometry, shape);
+    undoStack.record({ kind: 'geometri', ref: z.ref, label, before, after: geometry, shapeBefore, shapeAfter: shape });
+    if (overlapFor === z.id) clearOverlaps();
+    if (z.conflict) hideConflict(z);
+    scheduleSave(z.id);
+  }
+  const yaricapInput = $('#yaricap');
+  yaricapInput.addEventListener('change', () => {
+    const z = zones.get(selectedId);
+    const r = Number(yaricapInput.value.replace(',', '.'));
+    if (!z?.shape) return;
+    if (!(r >= 0.5 && r <= DAIRE_MAX)) {
+      toast(`Yarıçap 0,5 m ile ${num(DAIRE_MAX / 1000)} km arasında olmalı.`);
+      yaricapInput.value = z.shape.radius_m;
+      return;
+    }
+    const [lng, lat] = z.shape.center;
+    daireUygula(z, daireBicim(L.latLng(lat, lng), r), 'yarıçap');
+  });
+  yaricapInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') yaricapInput.blur();
+  });
+  $('#cokgene').addEventListener('click', () => {
+    const z = zones.get(selectedId);
+    if (!z?.shape) return;
+    // 96 köşe elle düzenlemeye fazla: 32 köşeli çokgene iner
+    daireUygula(z, null, 'çokgene çevirme', daireGeometri(z.shape.center, z.shape.radius_m, 32));
+    toast('Daire 32 köşeli çokgene çevrildi; köşelerini sürükleyebilirsin.');
+  });
+
   // ---------- Çizim ----------
   let drawer = null;
   const hint = (t) => ($('#ipucu').textContent = t);
@@ -432,10 +543,15 @@
     drawer =
       kind === 'cokgen'
         ? new L.Draw.Polygon(map, { allowIntersection: false, showArea: false, shapeOptions: shapeOptions() })
-        : new L.Draw.Rectangle(map, { showArea: false, shapeOptions: shapeOptions() });
+        : kind === 'daire'
+          ? new L.Draw.Circle(map, { showRadius: true, metric: true, feet: false, shapeOptions: shapeOptions() })
+          : new L.Draw.Rectangle(map, { showArea: false, shapeOptions: shapeOptions() });
     drawer.enable();
     setTool(kind);
-    hint(kind === 'cokgen' ? 'Köşeleri tıkla; bitirmek için ilk noktaya tıkla. Esc ile vazgeç.' : 'Sürükleyerek dikdörtgen çiz. Esc ile vazgeç.');
+    hint({
+      cokgen: 'Köşeleri tıkla; bitirmek için ilk noktaya tıkla. Esc ile vazgeç.',
+      daire: 'Merkeze bas ve sürükle; yarıçap imlecin yanında yazar. Esc ile vazgeç.',
+    }[kind] || 'Sürükleyerek dikdörtgen çiz. Esc ile vazgeç.');
   }
   function stopDraw() {
     drawer?.disable();
@@ -448,8 +564,15 @@
   });
   map.on(L.Draw.Event.CREATED, (e) => {
     const n = zones.size + 1;
-    const z = addZone({ layer: e.layer, name: `Bölge ${n}`, style: clone(DEFAULT_STYLE) });
-    undoStack.record({ kind: 'ciz', ref: z.ref, label: `${z.name} çizimi`, snapshot: { name: z.name, geometry: z.geometry, style: clone(z.style) } });
+    let layer = e.layer;
+    let shape = null;
+    if (e.layerType === 'circle') {
+      if (layer.getRadius() < 0.5) return toast('Daire çok küçük: merkeze basıp sürükle.');
+      shape = daireBicim(layer.getLatLng(), layer.getRadius());
+      layer = L.polygon(coordsOf(daireGeometri(shape.center, shape.radius_m)));
+    }
+    const z = addZone({ layer, name: `Bölge ${n}`, style: clone(DEFAULT_STYLE), shape, meta: {} });
+    undoStack.record({ kind: 'ciz', ref: z.ref, label: `${z.name} çizimi`, snapshot: { name: z.name, geometry: z.geometry, style: clone(z.style), shape } });
     select(z.id);
     save(z.id);
     nameInput.focus();
@@ -746,7 +869,7 @@
         const row = await api(`/api/v1/zones/${dbId}`);
         const layer = layerFromGeometry(row.geometry);
         if (!layer) throw new Error('geometri okunamadı');
-        z = addZone({ layer, name: row.name, style: row.style || {}, dbId });
+        z = addZone({ layer, name: row.name, style: row.style || {}, dbId, shape: row.meta?.shape ?? null, meta: row.meta });
       } catch (err) {
         toast(`Bölge açılamadı: ${err.message}`);
         return null;
@@ -864,8 +987,8 @@
       clearOverlaps();
       save(z.id);
     } else if (z.savedGeometry) {
-      undoStack.record({ kind: 'geometri', ref: z.ref, label: 'son kayda dönüş', before: z.geometry, after: z.savedGeometry });
-      restoreGeometry(z, z.savedGeometry);
+      undoStack.record({ kind: 'geometri', ref: z.ref, label: 'son kayda dönüş', before: z.geometry, after: z.savedGeometry, shapeBefore: z.shape, shapeAfter: z.savedShape });
+      restoreGeometry(z, z.savedGeometry, z.savedShape);
       hideConflict(z);
       clearOverlaps();
       saveState.classList.remove('hata');
@@ -874,18 +997,28 @@
       hideConflict(z);
       clearOverlaps();
       clearTimeout(timers.get(z.id));
-      undoStack.record({ kind: 'sil', ref: z.ref, label: `${z.name} çizimini silme`, snapshot: { name: z.name, geometry: z.geometry, style: clone(z.style) } });
+      undoStack.record({ kind: 'sil', ref: z.ref, label: `${z.name} çizimini silme`, snapshot: { name: z.name, geometry: z.geometry, style: clone(z.style), shape: z.shape } });
       removeZone(z.id);
       toast('Çizim silindi. Ctrl+Z ile geri alabilirsin.');
     }
   });
-  function restoreGeometry(z, geometry) {
-    const levels = geometry.type === 'MultiPolygon' ? 2 : 1;
+  /** shape verilmezse (undefined) bölgenin biçimi değişmez; null düz çokgen yapar. */
+  function restoreGeometry(z, geometry, shape) {
     const editing = z.layer.editing?.enabled?.();
     if (editing) z.layer.editing.disable();
-    z.layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, levels));
-    if (editing) z.layer.editing.enable();
+    if (shape !== undefined) z.shape = shape;
+    z.layer.setLatLngs(coordsOf(geometry));
+    // Leaflet.draw'ın köşe düzenleyicisi kurulurken nokta dizisini tutar; setLatLngs yeni dizi verir.
+    // Bildirmezsek tutamaçlar eski köşelerde çıkar ve sürükleme eski diziyi değiştirir.
+    z.layer.fire('revert-edited', { layer: z.layer });
     z.geometry = geometry;
+    if (z.id === selectedId) {
+      if (z.shape) daireDuzenleAc(z);
+      else {
+        daireDuzenleKapat();
+        z.layer.editing?.enable();
+      }
+    } else if (editing) z.layer.editing.enable();
     z.metrics = metrics(geometry);
     renderSelected();
     updateAntet();
@@ -965,7 +1098,7 @@
   function zoneFromRow(row) {
     const layer = layerFromGeometry(row.geometry);
     if (!layer) return null;
-    const z = addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id });
+    const z = addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id, shape: row.meta?.shape ?? null, meta: row.meta });
     z.stamp = row.updated_at;
     z.seen = performance.now();
     return z;
@@ -1586,7 +1719,7 @@
       if (!layer) return null;
       if (ref.dbId) refsByDb.delete(ref.dbId);
       ref.dbId = null;
-      const z = addZone({ layer, name: snap.name, style: clone(snap.style), ref });
+      const z = addZone({ layer, name: snap.name, style: clone(snap.style), ref, shape: snap.shape ?? null, meta: snap.shape ? {} : undefined });
       select(z.id);
       await save(z.id);
       return z;
@@ -1619,7 +1752,7 @@
       if (!z) return false;
       const value = back ? cmd.before : cmd.after;
       if (cmd.kind === 'geometri') {
-        restoreGeometry(z, value);
+        restoreGeometry(z, value, 'shapeAfter' in cmd ? (back ? cmd.shapeBefore : cmd.shapeAfter) : undefined);
         if (overlapFor === z.id) clearOverlaps();
         if (z.conflict) hideConflict(z);
         scheduleSave(z.id, 0);
@@ -1690,6 +1823,7 @@
     if (key === 'm') return olcum.aktif ? olcumBitir() : olcumBaslat();
     if (key === 'p') startDraw('cokgen');
     else if (key === 'r') startDraw('dikdortgen');
+    else if (key === 'c') startDraw('daire');
     else if (key === 'f') fitAll();
     else if (key === 'i') fileInput.click();
     else if (key === 'e') openExport();

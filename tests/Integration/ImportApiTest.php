@@ -392,6 +392,33 @@ final class ImportApiTest extends TestCase
         }
     }
 
+    public function testCircleRoundTrip(): void
+    {
+        $json = ['Content-Type' => 'application/json'];
+        $shape = ['type' => 'circle', 'center' => [29.0, 41.0], 'radius_m' => 1200.0];
+        $g = \Pafta\Tests\ZoneInputTest::circle(29, 41, 1200);
+        [$st, $z] = self::post('/api/v1/zones', json_encode(['name' => 'Kuyu', 'geometry' => $g, 'meta' => ['shape' => $shape]]), $json);
+        self::assertSame(201, $st, json_encode($z));
+        [, , $raw] = self::get("/api/v1/zones/{$z['id']}");
+        $row = json_decode($raw, true);
+        self::assertEquals($shape, $row['meta']['shape']);
+        self::assertEqualsWithDelta(M_PI * 1200 ** 2, \Pafta\Geo\Area::of($g), M_PI * 1200 ** 2 * 0.003, '96 köşeli çokgen dairenin alanına çok yakın');
+
+        // Yarıçap değişip geometri değişmezse kabul edilmez.
+        [$st, $r] = self::post("/api/v1/zones/{$z['id']}", json_encode(['geometry' => $g, 'meta' => ['shape' => ['radius_m' => 2000] + $shape]]), $json, 'PUT');
+        self::assertSame(422, $st);
+        self::assertStringContainsString('meta.shape', json_encode($r, JSON_UNESCAPED_UNICODE));
+
+        // GeoJSON'a "shape" özelliğiyle gider, geri alınınca daire olarak gelir.
+        [, , $out] = self::get("/api/v1/zones/export?format=geojson&ids={$z['id']}");
+        $fc = json_decode($out, true);
+        self::assertEquals($shape, $fc['features'][0]['properties']['shape']);
+        [$st, $imp] = self::post('/api/v1/zones/import', json_encode($fc));
+        self::assertSame(201, $st, json_encode($imp));
+        $id = max(array_column(self::pdo()->query('SELECT id FROM zones')->fetchAll(), 'id'));
+        self::assertEquals($shape, json_decode((string) self::pdo()->query("SELECT meta_json FROM zones WHERE id = $id")->fetchColumn(), true)['shape']);
+    }
+
     public function testFindsIntersectingZones(): void
     {
         [$status, $json] = self::post('/api/v1/zones/import', self::fc(

@@ -14,7 +14,9 @@ namespace Pafta\Zones;
  * - `area_m2`: sıfır ya da pozitif sayı.
  * - `tags`: en çok 20 etiket, her biri en çok 40 karakter.
  * - `style`: yalnız bilinen alanlar (renkler #rrggbb, kalınlık 1–8, saydamlıklar 0–1, çizgi deseni).
- * - `meta`: JSON nesnesi, en çok 8 KB.
+ * - `meta`: JSON nesnesi, en çok 8 KB. `meta.shape` çizim aracının biçimidir; şimdilik yalnız daire:
+ *   `{"type":"circle","center":[boylam,enlem],"radius_m":r}`. Aynı istekte geometri de gelmeli ve
+ *   bu dairenin çokgeni olmalı (dış halkanın her köşesi merkezden r kadar uzakta).
  *
  * Sınır kutusu ve merkez veritabanında geometriden türetilir; istemciden alınmaz.
  */
@@ -22,6 +24,10 @@ final class ZoneInput
 {
     public const MAX_POINTS = 10_000;
     public const DASH_PATTERNS = ['6 6', '2 8', '12 6 2 6'];
+    public const MAX_RADIUS_M = 1_000_000;
+    /** Köşelerin yarıçaptan sapma payı: yuvarlama ve küre/elipsoit farkı için. */
+    private const RADIUS_TOLERANCE = 0.005;
+    private const EARTH_RADIUS_M = 6_371_008.8;
 
     /** @var list<string> */
     public array $errors = [];
@@ -133,11 +139,101 @@ final class ZoneInput
                 $json = self::encode((object) $meta);
                 if (strlen($json) > 8192) {
                     $this->errors[] = 'meta: en çok 8 KB';
+                } elseif (array_key_exists('shape', $meta)) {
+                    $geometry = $in['geometry'] ?? null;
+                    $error = is_array($geometry) && self::geometryError($geometry) === null
+                        ? self::shapeError($meta['shape'], $geometry)
+                        : 'geometri de gönderilmeli';
+                    if ($error !== null) {
+                        $this->errors[] = 'meta.shape: ' . $error;
+                    } else {
+                        $meta['shape'] = self::normalizeShape($meta['shape']);
+                        $this->values['meta_json'] = self::encode((object) $meta);
+                    }
                 } else {
                     $this->values['meta_json'] = $json;
                 }
             }
         }
+    }
+
+    /**
+     * Daire biçimi geçerli ve geometriyle tutarlıysa null, değilse hatanın açıklaması.
+     *
+     * @param array<mixed> $geometry geçerli bir GeoJSON geometrisi
+     */
+    public static function shapeError(mixed $shape, array $geometry): ?string
+    {
+        if (!is_array($shape) || array_is_list($shape)) {
+            return 'nesne olmalı';
+        }
+        if (($shape['type'] ?? null) !== 'circle') {
+            return 'type yalnız "circle" olabilir';
+        }
+        $extra = array_diff(array_keys($shape), ['type', 'center', 'radius_m']);
+        if ($extra !== []) {
+            return 'bilinmeyen alan: ' . implode(', ', $extra);
+        }
+        $c = $shape['center'] ?? null;
+        if (!is_array($c) || !array_is_list($c) || count($c) !== 2 || !self::isNumber($c[0]) || !self::isNumber($c[1])
+            || $c[0] < -180 || $c[0] > 180 || $c[1] < -85 || $c[1] > 85) {
+            return 'center [boylam, enlem] olmalı (enlem en çok ±85)';
+        }
+        $r = $shape['radius_m'] ?? null;
+        if (!self::isNumber($r) || $r <= 0 || $r > self::MAX_RADIUS_M) {
+            return 'radius_m 0 ile ' . self::MAX_RADIUS_M . ' arasında olmalı';
+        }
+        if (($geometry['type'] ?? null) !== 'Polygon' || count($geometry['coordinates']) !== 1) {
+            return 'daire deliksiz tek bir Polygon olmalı';
+        }
+        $ring = $geometry['coordinates'][0];
+        if (count($ring) < 9) {
+            return 'daire en az 8 köşeli olmalı';
+        }
+        $pay = max(1.0, $r * self::RADIUS_TOLERANCE);
+        foreach ($ring as $p) {
+            if (abs(self::distance((float) $c[0], (float) $c[1], (float) $p[0], (float) $p[1]) - $r) > $pay) {
+                return 'geometri bu dairenin çokgeni değil';
+            }
+        }
+        return null;
+    }
+
+    /**
+     * İçe aktarılan dosyadaki `shape` özelliği: geçerliyse düzenlenmiş hali, değilse null.
+     * KML'de değer JSON metni olarak gelir.
+     *
+     * @param array<mixed> $geometry
+     * @return array{type: string, center: array{float, float}, radius_m: float}|null
+     */
+    public static function importShape(mixed $shape, array $geometry): ?array
+    {
+        if (is_string($shape)) {
+            $shape = json_decode($shape, true);
+        }
+        return self::shapeError($shape, $geometry) === null ? self::normalizeShape($shape) : null;
+    }
+
+    /**
+     * @param array<string, mixed> $shape doğrulanmış
+     * @return array{type: string, center: array{float, float}, radius_m: float}
+     */
+    private static function normalizeShape(array $shape): array
+    {
+        return [
+            'type' => 'circle',
+            'center' => [round((float) $shape['center'][0], 7), round((float) $shape['center'][1], 7)],
+            'radius_m' => round((float) $shape['radius_m'], 2),
+        ];
+    }
+
+    /** Küre üzerinde iki nokta arası (haversine), metre. */
+    private static function distance(float $lon1, float $lat1, float $lon2, float $lat2): float
+    {
+        $p1 = deg2rad($lat1);
+        $p2 = deg2rad($lat2);
+        $a = sin(($p2 - $p1) / 2) ** 2 + cos($p1) * cos($p2) * sin(deg2rad($lon2 - $lon1) / 2) ** 2;
+        return 2 * self::EARTH_RADIUS_M * asin(min(1.0, sqrt($a)));
     }
 
     /** Geometri geçerliyse null, değilse hatanın açıklaması. */

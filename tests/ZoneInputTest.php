@@ -82,4 +82,61 @@ final class ZoneInputTest extends TestCase
         self::assertFalse(ZoneInput::forCreate($base + ['meta' => [1, 2]])->ok());
         self::assertFalse(ZoneInput::forCreate($base + ['meta' => ['x' => str_repeat('a', 9000)]])->ok());
     }
+
+    /** Merkezden yarıçap uzaklıkta n köşeli jeodezik daire (istemcinin yaptığı gibi, saat yönünün tersine). */
+    public static function circle(float $lon, float $lat, float $r, int $n = 96): array
+    {
+        $R = 6_371_008.8;
+        $d = $r / $R;
+        $p1 = deg2rad($lat);
+        $l1 = deg2rad($lon);
+        $ring = [];
+        for ($i = 0; $i < $n; $i++) {
+            $b = deg2rad(360 - $i * 360 / $n);
+            $p2 = asin(sin($p1) * cos($d) + cos($p1) * sin($d) * cos($b));
+            $l2 = $l1 + atan2(sin($b) * sin($d) * cos($p1), cos($d) - sin($p1) * sin($p2));
+            $ring[] = [round(rad2deg($l2), 7), round(rad2deg($p2), 7)];
+        }
+        $ring[] = $ring[0];
+        return ['type' => 'Polygon', 'coordinates' => [$ring]];
+    }
+
+    public function testCircleShapeIsCheckedAgainstGeometry(): void
+    {
+        $shape = ['type' => 'circle', 'center' => [30.70000004, 36.9], 'radius_m' => 250.123];
+        $in = ZoneInput::forCreate(['geometry' => self::circle(30.7, 36.9, 250.123), 'meta' => ['kaynak' => 'çizim', 'shape' => $shape]]);
+        self::assertTrue($in->ok(), implode('; ', $in->errors));
+        self::assertSame('{"kaynak":"çizim","shape":{"type":"circle","center":[30.7,36.9],"radius_m":250.12}}', $in->values['meta_json']);
+
+        // 1 km'lik daire, 10 km'lik dairenin çokgeniyle kaydedilemez; merkez kaymışsa da olmaz.
+        $bad = [
+            'yarıçap uymuyor' => [['type' => 'circle', 'center' => [30.7, 36.9], 'radius_m' => 1000], self::circle(30.7, 36.9, 10_000)],
+            'merkez kaymış' => [['type' => 'circle', 'center' => [30.71, 36.9], 'radius_m' => 1000], self::circle(30.7, 36.9, 1000)],
+            'kare' => [['type' => 'circle', 'center' => [30.705, 36.905], 'radius_m' => 700], self::SQUARE],
+            'tür' => [['type' => 'ellipse', 'center' => [30.7, 36.9], 'radius_m' => 1000], self::circle(30.7, 36.9, 1000)],
+            'fazla alan' => [['type' => 'circle', 'center' => [30.7, 36.9], 'radius_m' => 1000, 'renk' => 'mavi'], self::circle(30.7, 36.9, 1000)],
+            'sıfır' => [['type' => 'circle', 'center' => [30.7, 36.9], 'radius_m' => 0], self::circle(30.7, 36.9, 1000)],
+            'çok büyük' => [['type' => 'circle', 'center' => [30.7, 36.9], 'radius_m' => 2_000_000], self::circle(30.7, 36.9, 1000)],
+            'kutup' => [['type' => 'circle', 'center' => [30.7, 89], 'radius_m' => 1000], self::circle(30.7, 36.9, 1000)],
+            'metin' => ['daire', self::circle(30.7, 36.9, 1000)],
+        ];
+        foreach ($bad as $why => [$s, $g]) {
+            $in = ZoneInput::forCreate(['geometry' => $g, 'meta' => ['shape' => $s]]);
+            self::assertFalse($in->ok(), $why);
+            self::assertStringStartsWith('meta.shape: ', $in->errors[0], $why);
+        }
+
+        // Güncellemede biçim geometrisiz gelemez; biçimsiz meta eskisi gibi serbest.
+        self::assertFalse(ZoneInput::forUpdate(['meta' => ['shape' => $shape]])->ok());
+        self::assertTrue(ZoneInput::forUpdate(['meta' => ['not' => 'x']])->ok());
+    }
+
+    public function testImportShapeAcceptsJsonTextAndDropsMismatch(): void
+    {
+        $g = self::circle(29, 41, 500);
+        $ok = ZoneInput::importShape('{"type":"circle","center":[29,41],"radius_m":500}', $g);
+        self::assertSame(['type' => 'circle', 'center' => [29.0, 41.0], 'radius_m' => 500.0], $ok);
+        self::assertNull(ZoneInput::importShape('yuvarlak', $g));
+        self::assertNull(ZoneInput::importShape(['type' => 'circle', 'center' => [29, 41], 'radius_m' => 900], $g));
+    }
 }

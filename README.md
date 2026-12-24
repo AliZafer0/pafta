@@ -23,7 +23,7 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 ## Sahne
 
 - **Pafta görünümü:** harita bir kadastro paftası gibi çerçevelenir. Kenarlarda kaydırdıkça güncellenen enlem ve boylam çentikleri, köşede pafta adı, canlı ölçek, bölge sayısı ve toplam alanı gösteren bir antet bulunur.
-- **Çizim ve düzenleme:** araç şeridinden ya da klavyeden (`P` çokgen, `R` dikdörtgen) çiz. Seçili bölge taranır ve köşeleri sürüklenerek düzenlenir.
+- **Çizim ve düzenleme:** araç şeridinden ya da klavyeden (`P` çokgen, `R` dikdörtgen, `C` daire) çiz. Seçili bölge taranır ve köşeleri sürüklenerek düzenlenir. Dairenin köşeleri yerine merkezi ve yarıçapı düzenlenir.
 - **Ölçüm:** Turf.js ile alan (m², hektar ya da km²), çevre uzunluğu ve merkez.
 - **Kendiliğinden kayıt:** yeni bölge oluşturulur, sonraki her değişiklik aynı kaydı günceller; hızlı art arda düzenleme kopya kayıt üretmez.
 - **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
@@ -178,11 +178,20 @@ Araç çubuğundaki cetvel ya da <kbd>M</kbd>. Haritada noktaları tıkla; her p
 - **GeoJSON kopyala** ölçümü `LineString` olarak panoya koyar (`uzunluk_m` özelliğiyle).
 - Ölçerken bölgelerin üstüne de nokta konur; bölge seçilmez. Ölçüm sunucuya kaydedilmez.
 
+### Daire çizimi
+
+Araç çubuğundaki daire ya da <kbd>C</kbd>. Merkeze bas ve sürükle; yarıçap imlecin yanında yazar.
+
+- **Saklama:** Daire, merkezden her yöne yarıçap kadar giden 96 köşeli jeodezik bir çokgen olarak saklanır. Köşeler küre üzerinde hesaplanır: büyük bir daire Mercator haritada kuzey yarısı biraz büyük görünür, ama yerde gerçekten yuvarlaktır. Alan, çakışma denetimi, kesişim ve dışa aktarma bu çokgenle çalışır. 96 köşeli çokgenin alanı πr²'den yalnız %0,07 küçüktür.
+- **Merkez ve yarıçap:** `meta.shape` alanında `{"type": "circle", "center": [boylam, enlem], "radius_m": r}` olarak durur. Sunucu bu bilgiyi geometriyle karşılaştırır: dış halkanın her köşesi merkezden r kadar uzakta değilse (‰5 pay) `422` döner. Yarıçapı değiştirip geometriyi değiştirmeyen bir istemci kaydı bozamaz.
+- **Düzenleme:** Seçili dairede köşe tutamaçları yerine iki tutamaç çıkar: ortadaki merkezi taşır, kenardaki yarıçapı değiştirir. Yarıçap panelde metre olarak da yazılabilir (0,5 m ile 1000 km arası). **Çokgene çevir** daireyi köşeleri sürüklenebilen 32 köşeli bir çokgene indirir. Hepsi geri alınabilir.
+- **İçe ve dışa aktarma:** GeoJSON'da `shape` özelliği olarak, KML'de `ExtendedData` içinde JSON metni olarak gider ve geri alınınca yine daire olur. Başka bir kaynaktan gelen ve geometriye uymayan `shape` özelliği kaydı reddettirmez: atılır, uyarı verilir, bölge düz çokgen olarak alınır.
+
 ### Geri al / yinele
 
 Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").
 
-- **Kapsam:** çizim, silme, köşe düzenlemesi, **Son kayda dön**, ad, renk, dolgu ve çizgi. Son 100 adım tutulur. Dolgu sürgüsünün art arda hareketleri tek adım sayılır. İçe aktarma ve başka sekmelerden gelen değişiklikler geçmişe girmez.
+- **Kapsam:** çizim, silme, köşe düzenlemesi, dairenin merkezi ve yarıçapı, **Çokgene çevir**, **Son kayda dön**, ad, renk, dolgu ve çizgi. Son 100 adım tutulur. Dolgu sürgüsünün art arda hareketleri tek adım sayılır. İçe aktarma ve başka sekmelerden gelen değişiklikler geçmişe girmez.
 - **Sunucuya yazılır:** her adım her zamanki kayıt yoluyla gider (çakışma denetimi dahil). Silmeyi geri almak bölgeyi yeniden oluşturur; bölge yeni bir kimlik alır ve sonraki adımlar onu bulmaya devam eder. Çizimi geri almak bölgeyi sunucudan siler.
 - **Haritada olmayan bölge:** görünen alan değişince haritadan kalkmış bir bölgenin adımı geri alınırken bölge sunucudan açılır ve haritada gösterilir. Bu arada başka yerde silinmişse adım atlanır ve söylenir.
 - Çokgen çizerken <kbd>Ctrl</kbd> + <kbd>Z</kbd> son köşeyi siler. Ad kutusunda tarayıcının kendi geri alması çalışır.
@@ -268,7 +277,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 
 - **`name`:** 1–190 karakter; boşsa `Bölge-XXXX` üretilir.
 - **`geometry`:** yalnız Polygon ya da MultiPolygon. Halkalar kapalı ve en az 4 noktalı olmalı, toplamda en çok 10 000 nokta.
-- **Diğer alanlar:** `area_m2` sıfır ya da pozitif; `tags` en çok 20 etiket; `style` yalnız yukarıdaki alanlar; `meta` en çok 8 KB.
+- **Diğer alanlar:** `area_m2` sıfır ya da pozitif; `tags` en çok 20 etiket; `style` yalnız yukarıdaki alanlar; `meta` en çok 8 KB. `meta.shape` verilirse geometriyle tutarlı bir daire olmalı (yukarıda).
 - **Türetilen alanlar:** sınır kutusu ve merkez, veritabanı tetikleyicilerinde geometriden hesaplanır; istemciden alınmaz.
 - **Başka sitelerden istek:** yazma uçları yalnız JSON gövde kabul eder. Bu yüzden başka bir site basit bir form isteğiyle yazamaz, tarayıcı önce CORS ön isteği yapar ve API buna izin vermez. Ayrıca `Origin` başlığı sitenin adresiyle uyuşmayan ya da `Sec-Fetch-Site: cross-site` taşıyan yazma istekleri `403` ile reddedilir. curl gibi başlık göndermeyen istemciler etkilenmez.
 - **Bölge sınırı:** `MAX_ZONES` denetimi ve ekleme adlandırılmış bir veritabanı kilidi altında yapılır. Aynı anda gelen istekler sınırı aşamaz. Toplu eklemeler tek işlemde yazılır: ya hepsi yazılır ya hiçbiri.

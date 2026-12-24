@@ -148,4 +148,17 @@ final class GeoJsonImportTest extends TestCase
         self::assertCount(GeoJsonImport::MAX_REPORTED, $plan->invalid);
         self::assertSame(300, $plan->report()['invalid']);
     }
+
+    public function testKeepsCircleShapeAndDropsForeignShape(): void
+    {
+        $circle = ZoneInputTest::circle(30.7, 36.9, 300);
+        $plan = GeoJsonImport::plan(self::fc([
+            self::feature(['name' => 'Kuyu', 'shape' => ['type' => 'circle', 'center' => [30.7, 36.9], 'radius_m' => 300]], $circle),
+            self::feature(['name' => 'Tarla', 'shape' => 'yuvarlak', 'kaynak' => 'x']),
+        ]));
+        self::assertCount(2, $plan->valid, 'yabancı shape özelliği kaydı düşürmez');
+        self::assertSame('{"shape":{"type":"circle","center":[30.7,36.9],"radius_m":300}}', $plan->valid[0]['values']['meta_json']);
+        self::assertSame('{"kaynak":"x"}', $plan->valid[1]['values']['meta_json']);
+        self::assertSame([['index' => 1, 'message' => 'shape özelliği bu geometriye uymuyor, düz çokgen olarak alınacak']], $plan->warnings);
+    }
 }

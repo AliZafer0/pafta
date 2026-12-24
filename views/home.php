@@ -26,6 +26,7 @@ $asset = static function (string $path): string {
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-polygon" viewBox="0 0 24 24"><path d="M5 18 8 5l11 4-3 10z"/><circle cx="5" cy="18" r="1.6"/><circle cx="8" cy="5" r="1.6"/><circle cx="19" cy="9" r="1.6"/><circle cx="16" cy="19" r="1.6"/></symbol>
     <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+    <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 12h7.5"/><circle cx="12" cy="12" r="1.2"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
@@ -73,6 +74,7 @@ $asset = static function (string $path): string {
       <div class="araclar" role="toolbar" aria-label="Çizim araçları">
         <button type="button" data-arac="cokgen" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
         <button type="button" data-arac="dikdortgen" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
+        <button type="button" data-arac="daire" aria-label="Daire çiz (C)" title="Daire çiz (C)"><svg class="ik" aria-hidden="true"><use href="#i-circle"/></svg></button>
         <button type="button" data-arac="olc" aria-pressed="false" aria-label="Mesafe ölç (M)" title="Mesafe ölç (M)"><svg class="ik" aria-hidden="true"><use href="#i-ruler"/></svg></button>
         <button type="button" data-arac="sigdir" aria-label="Bütün bölgeleri göster (F)" title="Bütün bölgeleri göster (F)"><svg class="ik" aria-hidden="true"><use href="#i-fit"/></svg></button>
         <button type="button" data-gecmis="geri" aria-label="Geri al (Ctrl+Z)" title="Geri al (Ctrl+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-undo"/></svg></button>
@@ -102,7 +104,7 @@ $asset = static function (string $path): string {
       <section class="secili" id="secili" aria-labelledby="secili-baslik">
         <div class="bos" id="secili-bos">
           <h2 id="secili-baslik">Bir bölge seç ya da çiz</h2>
-          <p>Soldaki araçlarla haritaya çokgen ya da dikdörtgen çiz. Bölge kendiliğinden kaydedilir; seçince köşelerini sürükleyerek düzenleyebilirsin.</p>
+          <p>Soldaki araçlarla haritaya çokgen, dikdörtgen ya da daire çiz. Bölge kendiliğinden kaydedilir; seçince köşelerini (dairede merkezini ve yarıçapını) sürükleyerek düzenleyebilirsin.</p>
         </div>
         <div class="dolu" id="secili-dolu" hidden>
           <label class="ad">
@@ -114,7 +116,8 @@ $asset = static function (string $path): string {
           <dl class="olcu">
             <div><dt>Alan</dt><dd id="olcu-alan"></dd></div>
             <div><dt>Çevre</dt><dd id="olcu-cevre"></dd></div>
-            <div class="genis"><dt>Merkez</dt><dd><span id="olcu-merkez"></span> <button type="button" class="kucuk" id="merkez-kopyala" aria-label="Merkez koordinatını kopyala" title="Kopyala"><svg class="ik" aria-hidden="true"><use href="#i-copy"/></svg></button></dd></div>
+            <div class="genis daire-satir" id="olcu-daire" hidden><dt>Yarıçap</dt><dd><label class="yaricap"><input id="yaricap" type="number" min="0.5" max="1000000" step="any" inputmode="decimal" aria-label="Yarıçap (metre)"> m</label> <button type="button" class="kucuk" id="cokgene" title="Daireyi köşeleri sürüklenebilen 32 köşeli çokgene çevir">Çokgene çevir</button></dd></div>
+            <div class="genis"><dt id="olcu-merkez-ad">Merkez</dt><dd><span id="olcu-merkez"></span> <button type="button" class="kucuk" id="merkez-kopyala" aria-label="Merkez koordinatını kopyala" title="Kopyala"><svg class="ik" aria-hidden="true"><use href="#i-copy"/></svg></button></dd></div>
           </dl>
           <fieldset class="stil">
             <legend>Görünüm</legend>
@@ -180,6 +183,7 @@ $asset = static function (string $path): string {
         <tbody>
           <tr><td><kbd>P</kbd></td><td>Çokgen çiz (bitirmek için ilk noktaya tıkla)</td></tr>
           <tr><td><kbd>R</kbd></td><td>Dikdörtgen çiz</td></tr>
+          <tr><td><kbd>C</kbd></td><td>Daire çiz: merkeze bas, sürükle. Seçince merkezi taşı, kenardaki tutamaçla yarıçapı değiştir ya da yarıçapı metre olarak yaz</td></tr>
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
           <tr><td><kbd>M</kbd></td><td>Mesafe ölç: noktaları tıkla; çift tık ya da <kbd>Enter</kbd> bitirir, <kbd>Backspace</kbd> son noktayı siler, <kbd>Esc</kbd> temizler</td></tr>
           <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>

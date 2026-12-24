@@ -171,6 +171,15 @@ final class GeoJsonImport
         if (isset($f['id']) && (is_string($f['id']) || is_int($f['id']))) {
             $meta = ['kaynak_id' => $f['id']] + $meta;
         }
+        if (array_key_exists('shape', $meta)) {
+            $shape = ZoneInput::importShape($meta['shape'], $geometry);
+            if ($shape === null) {
+                unset($meta['shape']);
+                $this->warn($i, 'shape özelliği bu geometriye uymuyor, düz çokgen olarak alınacak');
+            } else {
+                $meta['shape'] = $shape;
+            }
+        }
         if ($meta !== []) {
             $json = json_encode((object) $meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
             if ($json === false || strlen($json) > 8192) {
