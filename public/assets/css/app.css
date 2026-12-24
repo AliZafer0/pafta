@@ -296,6 +296,13 @@ a { color: var(--parsel); }
 .kesisim-sonuc li.deger i { background: transparent; border: 1.5px dashed var(--c, #1d4e89); }
 .kesisim-sonuc button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .kesisim-sonuc small { grid-column: 2; color: var(--soluk); }
+.cakisma { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--tehlike) 45%, var(--cizgi)); border-left: 4px solid var(--tehlike); border-radius: 8px; background: color-mix(in srgb, var(--tehlike) 7%, transparent); }
+.cakisma[hidden] { display: none; }
+.cakisma > p { margin: 0 0 8px; }
+.cakisma strong { color: var(--tehlike); }
+.cakisma .dugmeler { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cakisma .dugmeler .kucuk { padding: 0 11px; border: 1px solid var(--cizgi); background: #fff; font-weight: 500; text-decoration: none; }
+.cakisma .dugmeler .kucuk.birincil { background: var(--parsel); border-color: var(--parsel); color: #fff; font-weight: 600; }
 .olcu small { font: 500 13px var(--yazi); color: var(--soluk); }
 
 .kucuk {
@@ -310,6 +317,8 @@ a { color: var(--parsel); }
   font-size: 13px;
 }
 .kucuk:hover { border-color: var(--cizgi-koyu); }
+.kucuk.birincil { background: var(--parsel); border-color: var(--parsel); color: #fff; font-weight: 600; }
+.kucuk.birincil:hover { filter: brightness(1.12); }
 .kucuk svg { width: 15px; height: 15px; }
 .olcu .kucuk { height: 26px; padding: 0 6px; }
 

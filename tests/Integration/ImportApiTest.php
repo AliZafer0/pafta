@@ -87,13 +87,13 @@ final class ImportApiTest extends TestCase
      * @param array<string, string> $headers
      * @return array{0: int, 1: array<string, mixed>|null}
      */
-    private static function post(string $path, string $body, array $headers = ['Content-Type' => 'application/geo+json']): array
+    private static function post(string $path, string $body, array $headers = ['Content-Type' => 'application/geo+json'], string $method = 'POST'): array
     {
         $lines = [];
         foreach ($headers as $k => $v) {
             $lines[] = "$k: $v";
         }
-        $ctx = stream_context_create(['http' => ['method' => 'POST', 'header' => implode("\r\n", $lines), 'content' => $body, 'ignore_errors' => true, 'timeout' => 20]]);
+        $ctx = stream_context_create(['http' => ['method' => $method, 'header' => implode("\r\n", $lines), 'content' => $body, 'ignore_errors' => true, 'timeout' => 20]]);
         $raw = file_get_contents(self::$base . $path, false, $ctx);
         preg_match('#^HTTP/\S+ (\d{3})#', $http_response_header[0] ?? '', $m);
         return [(int) ($m[1] ?? 0), json_decode((string) $raw, true)];
@@ -343,6 +343,52 @@ final class ImportApiTest extends TestCase
             [$st, $json] = $at(rawurlencode($bad));
             self::assertSame(400, $st, $bad);
             self::assertSame('invalid_point', $json['error']);
+        }
+    }
+
+    public function testOverlapGateBeforeSaving(): void
+    {
+        $json = ['Content-Type' => 'application/json'];
+        $poly = static fn (float ...$r): array => ['type' => 'Polygon', 'coordinates' => [self::ring(...$r)]];
+        [$st, $a] = self::post('/api/v1/zones', json_encode(['name' => 'Tarla', 'geometry' => $poly(30, 37, 31, 38)]), $json);
+        self::assertSame(201, $st);
+        [$st, $b] = self::post('/api/v1/zones', json_encode(['name' => 'Bağ', 'geometry' => $poly(32, 37, 33, 38)]), $json);
+        self::assertSame(201, $st);
+
+        // Varsayılan "allow": eski istemci örtüşen bölgeyi yine kaydeder.
+        [$st] = self::post('/api/v1/zones', json_encode(['name' => 'Eski istemci', 'geometry' => $poly(30.9, 37, 31.1, 38)]), $json);
+        self::assertSame(201, $st);
+        self::pdo()->exec("DELETE FROM zones WHERE name = 'Eski istemci'");
+
+        // Yeni bölge Tarla'yla örtüşüyor: kaydedilmez, kim olduğu ve ortak alan döner.
+        $over = $poly(30.5, 37.5, 31.5, 38.5);
+        [$st, $r] = self::post('/api/v1/zones', json_encode(['name' => 'Yeni', 'geometry' => $over, 'on_overlap' => 'reject']), $json);
+        self::assertSame(409, $st, json_encode($r));
+        self::assertSame('overlap', $r['error']);
+        self::assertSame([$a['id']], $r['blocking']);
+        self::assertSame('Bu bölge "Tarla" ile örtüşüyor.', $r['message']);
+        self::assertSame('Polygon', $r['intersections']['items'][0]['overlap']['type']);
+        self::assertEqualsWithDelta(0.25, $r['intersections']['items'][0]['share_of_zone'], 0.01, 'alansız kaydedilmiş bölgenin payı geometriden');
+        self::assertSame(2, self::rows());
+
+        // Kullanıcı onayladı: izin verilen bölgeyle örtüşmeye izin var.
+        [$st, $c] = self::post('/api/v1/zones', json_encode(['name' => 'Yeni', 'geometry' => $over, 'on_overlap' => 'reject', 'allow_overlap_with' => [$a['id']]]), $json);
+        self::assertSame(201, $st);
+
+        // Yalnız kenarı değen bölge engel değildir; kendisiyle çakışmaz.
+        [$st] = self::post("/api/v1/zones/{$b['id']}", json_encode(['geometry' => $poly(31.5, 37, 33, 38), 'on_overlap' => 'reject', 'allow_overlap_with' => []]), $json, 'PUT');
+        self::assertSame(200, $st, 'yalnız kenar değiyor');
+        // Düzenlenen Bağ artık Yeni'yle örtüşüyor; izin verilen (Tarla) onu kurtarmaz.
+        [$st, $r] = self::post("/api/v1/zones/{$b['id']}", json_encode(['geometry' => $poly(31.4, 37, 33, 38), 'on_overlap' => 'reject', 'allow_overlap_with' => [$a['id']]]), $json, 'PUT');
+        self::assertSame(409, $st);
+        self::assertSame([$c['id']], $r['blocking']);
+        // Geometri gönderilmezse (yalnız ad) denetim yok.
+        [$st] = self::post("/api/v1/zones/{$b['id']}", json_encode(['name' => 'Bağ evi', 'on_overlap' => 'reject']), $json, 'PUT');
+        self::assertSame(200, $st);
+
+        foreach ([['on_overlap' => 'sor'], ['allow_overlap_with' => 'hepsi'], ['allow_overlap_with' => [0]], ['allow_overlap_with' => ['1']]] as $bad) {
+            [$st, $r] = self::post('/api/v1/zones', json_encode(['geometry' => $poly(10, 10, 11, 11)] + $bad), $json);
+            self::assertSame(422, $st, json_encode($bad));
         }
     }
 

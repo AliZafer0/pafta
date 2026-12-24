@@ -235,10 +235,16 @@ final class ZoneController
      */
     private function sendIntersections(string $geojson, ?int $exclude): void
     {
+        Json::send($this->findIntersections($geojson, $exclude));
+    }
+
+    /** @return array{area_m2: float, items: list<array<string, mixed>>, count: int, overlapping: int, truncated: bool} */
+    private function findIntersections(string $geojson, ?int $exclude): array
+    {
         $self = json_decode($geojson, true, 512, JSON_THROW_ON_ERROR);
         $selfArea = Area::of($self);
         $this->pdo->prepare('SET @pafta_g = ST_GeomFromGeoJSON(:j, 1, 4326)')->execute([':j' => $geojson]);
-        $sql = 'SELECT id, name, area_m2, style_json,
+        $sql = 'SELECT id, name, area_m2, style_json, IF(area_m2 IS NULL OR area_m2 <= 0, geometry_json, NULL) AS geometry_json,
                 ST_AsGeoJSON(ST_Intersection(geometry_geom, @pafta_g)) AS overlap,
                 ST_Within(@pafta_g, geometry_geom) AS inside, ST_Within(geometry_geom, @pafta_g) AS covers
             FROM zones
@@ -253,7 +259,8 @@ final class ZoneController
         foreach (array_slice($rows, 0, self::INTERSECT_MAX) as $row) {
             $overlap = self::polygonal(json_decode((string) $row['overlap'], true) ?: []);
             $overlapArea = $overlap === null ? 0.0 : Area::of($overlap);
-            $zoneArea = (float) $row['area_m2'];
+            // area_m2 istemciden gelir; API ile alansız kaydedilmiş bölgede payı hesaplamak için geometriden bulunur
+            $zoneArea = $row['geometry_json'] !== null ? Area::of(json_decode((string) $row['geometry_json'], true)) : (float) $row['area_m2'];
             $items[] = [
                 'id' => (int) $row['id'],
                 'name' => $row['name'],
@@ -268,13 +275,64 @@ final class ZoneController
             ];
         }
         usort($items, static fn (array $a, array $b): int => [$b['overlap_m2'], $a['id']] <=> [$a['overlap_m2'], $b['id']]);
-        Json::send([
+        return [
             'area_m2' => round($selfArea, 2),
             'items' => $items,
             'count' => count($items),
             'overlapping' => count(array_filter($items, static fn (array $i): bool => $i['kind'] === 'overlap')),
             'truncated' => $truncated,
+        ];
+    }
+
+    /**
+     * Kaydetmeden önce çakışma denetimi (POST ve PUT gövdesinde, isteğe bağlı):
+     *   "on_overlap": "reject"           başka bölgelerle ortak alanı varsa kaydetme, 409 dön
+     *   "allow_overlap_with": [12, 40]   bu bölgelerle örtüşmeye izin var (kullanıcı uyarıyı görüp onayladı)
+     * Varsayılan "allow": eski istemciler ve içe aktarma etkilenmez. Yalnız değme (ortak kenar ya da köşe) engel değildir.
+     * Geometri gönderilmemişse (yalnız ad ya da stil değişiyorsa) denetim yapılmaz.
+     * Denetim ile yazma aynı işlemde değildir: aynı anda başka biri çakışan bir bölge kaydederse ikisi de geçebilir.
+     *
+     * @param array<string, mixed> $body
+     * @return bool kayda devam edilsin mi (false ise yanıt gönderildi)
+     */
+    private function overlapGate(array $body, ?int $self): bool
+    {
+        $mode = $body['on_overlap'] ?? 'allow';
+        $allowed = $body['allow_overlap_with'] ?? [];
+        $errors = [];
+        if ($mode !== 'allow' && $mode !== 'reject') {
+            $errors[] = 'on_overlap: "allow" ya da "reject" olmalı';
+        }
+        if (!is_array($allowed) || !array_is_list($allowed) || count($allowed) > self::INTERSECT_MAX
+            || array_filter($allowed, static fn ($v): bool => !is_int($v) || $v < 1) !== []) {
+            $errors[] = 'allow_overlap_with: en çok ' . self::INTERSECT_MAX . ' pozitif tam sayılık bir dizi olmalı';
+        }
+        if ($errors !== []) {
+            Json::error(422, 'validation_failed', null, ['details' => $errors]);
+            return false;
+        }
+        if ($mode === 'allow' || !array_key_exists('geometry', $body)) {
+            return true;
+        }
+        $g = $body['geometry'];
+        if (ZoneInput::geometryError($g) !== null || Validity::error($g) !== null) {
+            return true; // geçersiz geometri olağan doğrulamada yanıtlanır
+        }
+        $found = $this->findIntersections(json_encode($g, JSON_THROW_ON_ERROR), $self);
+        $blocking = array_values(array_filter(
+            $found['items'],
+            static fn (array $i): bool => $i['kind'] === 'overlap' && !in_array($i['id'], $allowed, true),
+        ));
+        if ($blocking === []) {
+            return true;
+        }
+        $names = array_map(static fn (array $i): string => '"' . $i['name'] . '"', array_slice($blocking, 0, 3));
+        $more = count($blocking) > 3 ? ' ve ' . (count($blocking) - 3) . ' bölge daha' : '';
+        Json::error(409, 'overlap', 'Bu bölge ' . implode(', ', $names) . $more . ' ile örtüşüyor.', [
+            'blocking' => array_column($blocking, 'id'),
+            'intersections' => $found,
         ]);
+        return false;
     }
 
     /**
@@ -352,6 +410,9 @@ final class ZoneController
             Json::error(422, 'validation_failed', null, ['details' => $input->errors]);
             return;
         }
+        if (!$this->overlapGate($body, null)) {
+            return;
+        }
 
         try {
             [$id] = (new ZoneStore($this->pdo))->insertMany([$input->values]);
@@ -385,6 +446,9 @@ final class ZoneController
         }
         if ($this->find($id) === null) {
             Json::error(404, 'not_found');
+            return;
+        }
+        if (!$this->overlapGate($body, self::id($id))) {
             return;
         }
 

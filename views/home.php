@@ -103,6 +103,7 @@ $asset = static function (string $path): string {
             <input id="ad" type="text" maxlength="190" autocomplete="off" aria-label="Bölge adı">
           </label>
           <p class="kayit-durum" id="kayit-durum" aria-live="polite"></p>
+          <div class="cakisma kesisim-sonuc" id="cakisma" role="alert" hidden></div>
           <dl class="olcu">
             <div><dt>Alan</dt><dd id="olcu-alan"></dd></div>
             <div><dt>Çevre</dt><dd id="olcu-cevre"></dd></div>

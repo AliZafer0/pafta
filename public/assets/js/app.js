@@ -42,7 +42,7 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const why = data.details ? data.details.join('; ') : data.message || data.error || `HTTP ${res.status}`;
-      throw Object.assign(new Error(why), { status: res.status });
+      throw Object.assign(new Error(why), { status: res.status, data });
     }
     return data;
   }
@@ -145,6 +145,9 @@
     const id = `z${++seq}`;
     const geometry = layer.toGeoJSON().geometry;
     const z = { id, dbId, name, layer, geometry, metrics: metrics(geometry), style: { ...DEFAULT_STYLE, ...style } };
+    z.savedGeometry = dbId ? geometry : null; // çakışmada "geri al" buna döner
+    z.okOverlaps = new Set(); // kullanıcının örtüşmesine izin verdiği bölgeler (veritabanı kimliği)
+    z.conflict = null;
     zones.set(id, z);
     if (dbId) byDb.set(dbId, z);
     layerGroup.addLayer(layer);
@@ -157,6 +160,7 @@
       z.geometry = layer.toGeoJSON().geometry;
       z.metrics = metrics(z.geometry);
       if (overlapFor === id) clearOverlaps(); // eski kesişimler artık geçerli değil
+      if (z.conflict) hideConflict(z); // yeni kayıt yeniden denetler
       if (selectedId === id) renderSelected();
       updateAntet();
       scheduleSave(id);
@@ -198,6 +202,7 @@
     }
     if (overlapFor && overlapFor !== selectedId) clearOverlaps();
     renderSelected();
+    renderConflict();
     markList();
   }
 
@@ -306,13 +311,20 @@
       saveState.classList.remove('hata');
       saveState.textContent = 'Kaydediliyor…';
     }
-    const body = JSON.stringify({ name: z.name, geometry: z.geometry, area_m2: z.metrics.area, style: z.style });
+    const sent = z.geometry;
+    // Sunucu kaydetmeden önce çakışmaya bakar; izin verilmemiş bir bölgeyle ortak alan varsa 409 döner, kayıt yapılmaz.
+    const body = JSON.stringify({
+      name: z.name, geometry: sent, area_m2: z.metrics.area, style: z.style,
+      on_overlap: 'reject', allow_overlap_with: [...z.okOverlaps],
+    });
     try {
       const data = z.dbId
         ? await api(`/api/v1/zones/${z.dbId}`, { method: 'PUT', body })
         : await api('/api/v1/zones', { method: 'POST', body });
       const isNew = !z.dbId;
       z.dbId = data.id;
+      z.savedGeometry = sent;
+      if (z.conflict) hideConflict(z);
       byDb.set(z.dbId, z);
       z.savedAt = performance.now();
       cache.own += 1;
@@ -321,6 +333,11 @@
       if (isNew) loadList();
       return true;
     } catch (err) {
+      if (err.status === 409 && err.data?.error === 'overlap') {
+        // Bu arada geometri yine değiştiyse uyarı eskidir; sıradaki kayıt yeniden denetler.
+        if (z.geometry === sent) showConflict(z, err.data);
+        return false;
+      }
       if (z.id === selectedId) {
         saveState.classList.add('hata');
         saveState.textContent = `Kaydedilemedi: ${err.message}`;
@@ -604,19 +621,17 @@
       return;
     }
     if (seq !== overlapSeq || selectedId !== z.id) return; // bu arada seçim değişti
-    overlapLayer.clearLayers();
-    overlapFor = z.id;
-    for (const it of data.items) {
-      if (!it.overlap) continue;
-      L.geoJSON(it.overlap, { interactive: false, style: { color: '#b0306a', weight: 1.5, dashArray: '4 3', fillColor: '#b0306a', fillOpacity: 0.32 } }).addTo(overlapLayer);
-    }
+    drawOverlaps(z, data.items);
     if (!data.items.length) {
       box.innerHTML = '<p>Hiçbir bölgeyle kesişmiyor.</p>';
       return;
     }
     const touch = data.items.length - data.overlapping;
     const head = [data.overlapping && `${data.overlapping} bölgeyle örtüşüyor`, touch && `${touch} bölgeye değiyor`].filter(Boolean).join(', ');
-    const rows = data.items.map((it) => {
+    box.innerHTML = `<p>${esc(head)}${data.truncated ? ' (ilk 200)' : ''}.</p><ol>${overlapRows(data.items)}</ol>`;
+  }
+  function overlapRows(items) {
+    return items.map((it) => {
       const rel = it.relation === 'inside' ? 'bu bölge onun içinde' : it.relation === 'covers' ? 'onu tamamen kapsıyor' : '';
       const info = it.kind === 'overlap'
         ? `${esc(fmtArea(it.overlap_m2))} ortak · bu bölgenin ${esc(pct(it.share_of_query))}, onun ${esc(pct(it.share_of_zone))}${rel ? ` · ${rel}` : ''}`
@@ -624,7 +639,88 @@
       const color = it.style?.stroke || DEFAULT_STYLE.stroke;
       return `<li class="${it.kind === 'touch' ? 'deger' : ''}" style="--c:${esc(color)}"><i aria-hidden="true"></i><button type="button" data-kesisim="${it.id}">${esc(it.name)}</button><small>${info}</small></li>`;
     }).join('');
-    box.innerHTML = `<p>${esc(head)}${data.truncated ? ' (ilk 200)' : ''}.</p><ol>${rows}</ol>`;
+  }
+  function drawOverlaps(z, items) {
+    overlapLayer.clearLayers();
+    overlapFor = z.id;
+    for (const it of items) {
+      if (!it.overlap) continue;
+      L.geoJSON(it.overlap, { interactive: false, style: { color: '#b0306a', weight: 1.5, dashArray: '4 3', fillColor: '#b0306a', fillOpacity: 0.32 } }).addTo(overlapLayer);
+    }
+  }
+
+  // ---------- Kaydetmeden önce çakışma uyarısı ----------
+  // Kayıt 409 "overlap" dönerse bölge kaydedilmez; seçili bölgenin panelinde uyarı çıkar, ortak alanlar haritada taranır.
+  // "Yine de kaydet": o bölgelerle örtüşmeye izin verilir (bu oturumda yeniden sorulmaz), kayıt yinelenir.
+  // "Geri al": son kaydedilen biçime döner; hiç kaydedilmemiş yeni çizim silinir.
+  const conflictBox = $('#cakisma');
+  function showConflict(z, data) {
+    z.conflict = data;
+    if (z.id === selectedId) {
+      saveState.classList.add('hata');
+      saveState.textContent = 'Kaydedilmedi: başka bölgeyle örtüşüyor';
+      renderConflict();
+    } else {
+      toast(`${z.name} kaydedilmedi: ${data.message}`);
+    }
+  }
+  function hideConflict(z) {
+    z.conflict = null;
+    if (z.id === selectedId) renderConflict();
+  }
+  function renderConflict() {
+    const z = zones.get(selectedId);
+    const data = z?.conflict;
+    conflictBox.hidden = !data;
+    if (!data) {
+      conflictBox.innerHTML = '';
+      if (z && overlapFor === z.id && $('#kesisim-sonuc').hidden) clearOverlaps();
+      return;
+    }
+    const blocking = new Set(data.blocking);
+    const items = data.intersections.items.filter((it) => blocking.has(it.id));
+    drawOverlaps(z, items);
+    conflictBox.innerHTML = `<p><strong>${esc(data.message)}</strong> Değişiklik kaydedilmedi.</p>
+      <ol>${overlapRows(items)}</ol>
+      <div class="dugmeler">
+        <button type="button" class="kucuk birincil" data-cakisma="kaydet">Yine de kaydet</button>
+        <button type="button" class="kucuk" data-cakisma="geri">${z.savedGeometry ? 'Son kayda dön' : 'Çizimi sil'}</button>
+      </div>`;
+  }
+  conflictBox.addEventListener('click', (e) => {
+    const z = zones.get(selectedId);
+    const act = e.target.closest('[data-cakisma]')?.dataset.cakisma;
+    const kesisim = Number(e.target.closest('[data-kesisim]')?.dataset.kesisim);
+    if (kesisim) return void openDb(kesisim);
+    if (!z || !z.conflict || !act) return;
+    if (act === 'kaydet') {
+      for (const id of z.conflict.blocking) z.okOverlaps.add(id);
+      hideConflict(z);
+      clearOverlaps();
+      save(z.id);
+    } else if (z.savedGeometry) {
+      restoreGeometry(z, z.savedGeometry);
+      hideConflict(z);
+      clearOverlaps();
+      saveState.classList.remove('hata');
+      saveState.textContent = `Son kayda dönüldü · #${z.dbId}`;
+    } else {
+      hideConflict(z);
+      clearOverlaps();
+      removeZone(z.id);
+      toast('Çizim silindi.');
+    }
+  });
+  function restoreGeometry(z, geometry) {
+    const levels = geometry.type === 'MultiPolygon' ? 2 : 1;
+    const editing = z.layer.editing?.enabled?.();
+    if (editing) z.layer.editing.disable();
+    z.layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, levels));
+    if (editing) z.layer.editing.enable();
+    z.geometry = geometry;
+    z.metrics = metrics(geometry);
+    renderSelected();
+    updateAntet();
   }
   $('#kesisim-bul').addEventListener('click', findOverlaps);
   $('#kesisim-sonuc').addEventListener('click', (e) => {

@@ -153,6 +153,21 @@ curl -X POST -H 'Content-Type: application/json' \
 
 Arayüzde seçili bölgenin **Kesişenleri bul** düğmesi (<kbd>X</kbd>) o anki geometriyi, yani kaydedilmemiş düzenlemeyi de gönderir. Ortak alanlar haritada kesik çizgili ve taranmış olarak gösterilir. Listedeki ad o bölgeyi seçer. Seçim değişince ya da bölge düzenlenince eski sonuç kalkar.
 
+### Kaydetmeden önce çakışma denetimi
+
+`POST /api/v1/zones` ve `PUT /api/v1/zones/{id}` gövdesine iki isteğe bağlı alan eklenebilir:
+
+```json
+{ "name": "Bağ", "geometry": { "…": "…" }, "on_overlap": "reject", "allow_overlap_with": [12] }
+```
+
+- `on_overlap: "reject"`: geometri başka bir bölgeyle örtüşüyorsa (ortak alan 0,5 m²'den büyükse) kayıt yapılmaz, `409 overlap` döner. Yanıtta kullanıcıya gösterilebilir bir `message` ("Bu bölge "Tarla" ile örtüşüyor."), engel olan bölgelerin kimlikleri (`blocking`) ve kesişim sorgusunun tam yanıtı (`intersections`) vardır.
+- `allow_overlap_with`: bu bölgelerle örtüşmeye izin verilir. Kullanıcı uyarıyı görüp "yine de kaydet" dediyse istemci engel olan kimlikleri buraya koyup isteği yineler.
+- Varsayılan `"allow"`: eski istemciler ve içe aktarma etkilenmez. Yalnız değme (ortak kenar ya da köşe) engel değildir. Geometri gönderilmeyen güncellemede (yalnız ad ya da görünüm) denetim yapılmaz.
+- Denetim ile yazma aynı işlemde değildir: iki kişi aynı anda çakışan iki bölge kaydederse ikisi de geçebilir. Kesin kural gerekiyorsa sonradan **Kesişenleri bul** ile bakılmalı.
+
+Arayüz her kaydı bu denetimle yapar. Çizilen ya da düzenlenen bölge başka bir bölgeyle örtüşürse kaydedilmez. Panelde hangi bölgeyle ne kadar örtüştüğü yazar, ortak alan haritada taranır. **Yine de kaydet** o bölgelerle örtüşmeye izin verip kaydeder (aynı bölgeler için bir daha sorulmaz). **Son kayda dön** düzenlemeyi geri alır; hiç kaydedilmemiş yeni çizimde bu düğme **Çizimi sil** olur. Uyarıdan sonra düzenlemeyi sürdürüp çakışmayı gidermek de yeter: bir sonraki kayıt yeniden denetler.
+
 ### GeoJSON içe aktarma
 
 `POST /api/v1/zones/import` gövdesi GeoJSON belgesinin kendisidir. Belge FeatureCollection, tek bir Feature ya da çıplak bir Polygon/MultiPolygon olabilir. İçerik türü `application/geo+json` ya da `application/json` olmalıdır.
