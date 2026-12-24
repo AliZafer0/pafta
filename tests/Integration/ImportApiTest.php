@@ -284,6 +284,26 @@ final class ImportApiTest extends TestCase
         }
     }
 
+    public function testRevisionTracksEveryWrite(): void
+    {
+        $rev = static fn (): int => json_decode(self::get('/api/v1/zones?revision=1')[2], true)['revision'];
+        $r0 = $rev();
+        [$status] = self::post('/api/v1/zones/import', self::fc(self::square(30, 37, 'Bir'), self::square(31, 37, 'İki')));
+        self::assertSame(201, $status);
+        self::assertSame($r0 + 2, $rev(), 'her eklenen bölge sürümü bir artırır');
+
+        [, , $raw] = self::get('/api/v1/zones?bbox=29,36,32,38');
+        self::assertSame($r0 + 2, json_decode($raw, true)['revision'], 'görünen alan yanıtı sürümü taşır');
+
+        $pdo = self::pdo();
+        $pdo->exec("UPDATE zones SET name = 'Bir (yeni)' WHERE name = 'Bir'");
+        self::assertSame($r0 + 3, $rev(), 'güncelleme');
+        $pdo->exec("DELETE FROM zones WHERE name = 'İki'");
+        self::assertSame($r0 + 4, $rev(), 'silme');
+        $pdo->exec("UPDATE zones SET name = 'yok' WHERE name = 'bulunmayan'");
+        self::assertSame($r0 + 4, $rev(), 'hiçbir satıra dokunmayan yazma sürümü değiştirmez');
+    }
+
     public function testExtentOfEmptyTableIsNull(): void
     {
         [, , $raw] = self::get('/api/v1/zones?extent=1');

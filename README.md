@@ -46,7 +46,8 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 | Yöntem | Yol | Açıklama |
 | --- | --- | --- |
 | `GET` | `/api/v1/zones?page=1&limit=10&q=ad` | Sayfalı liste (`items`, `page`, `per_page`, `total`, `last_page`) |
-| `GET` | `/api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=500` | Haritada görünen alan: sınır kutusu bu alanla kesişen bölgeler, geometrisiyle, büyükten küçüğe (`items`, `count`, `truncated`); aşağıya bak |
+| `GET` | `/api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=500` | Haritada görünen alan: sınır kutusu bu alanla kesişen bölgeler, geometrisiyle, büyükten küçüğe (`items`, `count`, `truncated`, `revision`); aşağıya bak |
+| `GET` | `/api/v1/zones?revision=1` | Yalnız bölgelerin sürümü (`revision`): her ekleme, güncelleme ve silmede bir artar |
 | `GET` | `/api/v1/zones?extent=1` | Bütün bölgelerin kapsadığı kutu ve sayı (`bbox`, `count`) |
 | `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (eski biçim) |
 | `GET` | `/api/v1/zones/export?format=kml&ids=1,2` | GeoJSON ya da KML dosyası olarak indirme; aşağıya bak |
@@ -71,7 +72,7 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 
 ### Görünen alana göre yükleme
 
-Arayüz bölgeleri bir kerede değil, haritanın görünen alanına göre ister. Açılışta `extent=1` ile bütün bölgelerin kutusu alınır ve harita oraya yerleşir. Sonra her kaydırma ve yakınlaştırmada, görünen alanın biraz taşkını için `bbox` isteği gider. Gelen bölgeler haritada kalır. Tümü gelmiş (sınıra takılmamış) kutular hatırlanır, harita onların içinde kaldıkça yeni istek gitmez.
+Arayüz bölgeleri bir kerede değil, haritanın görünen alanına göre ister. Açılışta `extent=1` ile bütün bölgelerin kutusu alınır ve harita oraya yerleşir. Sonra her kaydırma ve yakınlaştırmada, görünen alanın biraz taşkını için `bbox` isteği gider. Gelen bölgeler tarayıcıda önbelleğe alınır; ayrıntısı aşağıda.
 
 ```bash
 curl 'https://pafta.execore.cloud/api/v1/zones?bbox=30.5,36.8,30.8,36.95&limit=200'
@@ -81,6 +82,23 @@ curl 'https://pafta.execore.cloud/api/v1/zones?bbox=30.5,36.8,30.8,36.95&limit=2
 - Sıra büyükten küçüğe: sınıra (`limit`, en çok 1000, öntanımlı 500) takılınca önce büyük bölgeler gelir. `truncated: true` ise arayüz yakınlaştırmayı önerir.
 - `batı > doğu` olan kutu 180. meridyeni aşar ve iki kutuya bölünür (Pasifik'te kaydırılmış harita). Arayüz sonsuz kayan haritanın boylamını −180…180 aralığına sarar.
 - Sayılar yalnız ondalık yazılabilir (`1e1`, `0x10`, `NaN` geçmez). Geçersiz kutu `400 invalid_bbox` döner. Aynı kural dışa aktarmadaki `bbox` için de geçerlidir.
+
+#### İstemci önbelleği
+
+Kaydırıp geri dönmek yeni istek atmaz, binlerce bölgede de harita ağırlaşmaz. Önbellek üç katmandan oluşur:
+
+| Katman | Sınır | Ne yapar |
+| --- | --- | --- |
+| Haritadaki bölgeler | 1200 | Sınır aşılınca görünen alanın dışında kalan ve en uzun süredir görülmeyen bölgeler haritadan kalkar. Seçili, düzenlenen ya da kaydedilmekte olan bölgeye dokunulmaz. |
+| Satır önbelleği | 5000 | Sunucudan gelen satırlar burada kalır. En eski kullanılan önce düşer. Haritadan kalkmış bir bölgeye geri dönülünce istek atılmadan buradan çizilir. |
+| Kapsama kutuları | 40 | Sınıra takılmadan tümü gelmiş kutular. Görünen alan bunlardan birinin içindeyse istek gitmez. Satır önbelleğinden düşen bir satır, onu içeren kutuları da geçersiz kılar. |
+
+- İstenen kutu, görünen genişliğin yarısına yakın ve 2'nin kuvveti derecelik bir ızgaraya dışa doğru yuvarlanır. İleri geri kaydırınca aynı kutular istenir.
+- Harita kaydırılmaya devam ederse yarım kalan istek iptal edilir (`AbortController`); yalnız son görünen alanın yanıtı işlenir.
+- **Sürüm:** `zone_revision` tablosundaki sayacı `zones` üzerindeki tetikleyiciler her ekleme, güncelleme ve silmede bir artırır. `bbox` yanıtı sayacı satırlarla aynı anlık görüntüden okur. Arayüz kendi yazdıklarını sayar. Sürüm bunun ötesinde ilerlediyse değişikliği başka bir sekme ya da kişi yapmıştır: satır önbelleği ve kapsama kutuları boşaltılır.
+- **Uzlaştırma:** Taze yanıtta değişmiş görünen bölge yeniden çizilir. Kutu tam geldiyse kutunun içinde olup yanıtta olmayan bölge başka yerde silinmiştir ve haritadan kalkar. İstek gittikten sonra yerelde kaydedilmiş bölgeler bu karşılaştırmanın dışında tutulur.
+- Sekmeye dönünce ve sekme açıkken dakikada bir `revision=1` ile yalnız sürüme bakılır.
+- Antetteki bölge sayısının üstüne gelince haritadaki ve önbellekteki bölge sayısı, istek sayısı ve önbellekten karşılanan gezinmeler görünür.
 
 ### GeoJSON içe aktarma
 

@@ -33,9 +33,21 @@ CREATE TABLE IF NOT EXISTS `zones` (
 ALTER TABLE `zones` ADD COLUMN IF NOT EXISTS
   `style_json` LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (JSON_VALID(`style_json`)) AFTER `tags_json`;
 
+-- Bölgelerin sürümü: her ekleme, güncelleme ve silmede bir artar. İstemci önbelleği bununla tazelenir.
+CREATE TABLE IF NOT EXISTS `zone_revision` (
+  `id`  TINYINT UNSIGNED NOT NULL,
+  `rev` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `chk_zone_revision_tek` CHECK (`id` = 1)
+) ENGINE=InnoDB;
+INSERT IGNORE INTO `zone_revision` (`id`, `rev`) VALUES (1, 0);
+
 -- geometry_json → geometry_geom, sınır kutusu ve merkez
 DROP TRIGGER IF EXISTS `trg_zones_bi`;
 DROP TRIGGER IF EXISTS `trg_zones_bu`;
+DROP TRIGGER IF EXISTS `trg_zones_ai`;
+DROP TRIGGER IF EXISTS `trg_zones_au`;
+DROP TRIGGER IF EXISTS `trg_zones_ad`;
 
 DELIMITER $$
 CREATE TRIGGER `trg_zones_bi` BEFORE INSERT ON `zones` FOR EACH ROW
@@ -55,4 +67,11 @@ BEGIN
     SET NEW.centroid_json = ST_AsGeoJSON(ST_Centroid(NEW.geometry_geom));
   END IF;
 END$$
+
+CREATE TRIGGER `trg_zones_ai` AFTER INSERT ON `zones` FOR EACH ROW
+  UPDATE `zone_revision` SET `rev` = `rev` + 1 WHERE `id` = 1$$
+CREATE TRIGGER `trg_zones_au` AFTER UPDATE ON `zones` FOR EACH ROW
+  UPDATE `zone_revision` SET `rev` = `rev` + 1 WHERE `id` = 1$$
+CREATE TRIGGER `trg_zones_ad` AFTER DELETE ON `zones` FOR EACH ROW
+  UPDATE `zone_revision` SET `rev` = `rev` + 1 WHERE `id` = 1$$
 DELIMITER ;

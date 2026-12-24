@@ -247,6 +247,9 @@ a { color: var(--parsel); }
 .antet-bilgi div:nth-child(-n + 2) { border-top: 0; }
 .antet-bilgi dt { font-size: 11.5px; color: var(--soluk); }
 .antet-bilgi dd { margin: 0; font-size: 16px; font-weight: 600; }
+#antet-sayi { transition: opacity 0.2s; }
+#antet-sayi[aria-busy="true"] { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { #antet-sayi { transition: none; } }
 
 /* ---------- Yan panel ---------- */
 .yan {

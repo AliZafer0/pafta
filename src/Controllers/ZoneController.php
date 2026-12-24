@@ -39,6 +39,7 @@ final class ZoneController
      * GET /api/v1/zones?page=1&limit=10&q=ad
      * GET /api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=500  (haritada görünen alan, geometrisiyle)
      * GET /api/v1/zones?extent=1  (bütün bölgeleri kapsayan kutu ve sayı; ilk açılışta haritayı yerleştirmek için)
+     * GET /api/v1/zones?revision=1  (yalnız sürüm: istemci önbelleği değişiklik var mı diye bakar)
      * GET /api/v1/zones?with=geometry  (eski biçim: en yeni 1000 kayıt, geometrisiyle)
      */
     public function index(): void
@@ -49,6 +50,10 @@ final class ZoneController
         }
         if (isset($_GET['extent'])) {
             $this->extent();
+            return;
+        }
+        if (isset($_GET['revision'])) {
+            Json::send(['revision' => $this->revision()]);
             return;
         }
         if (($_GET['with'] ?? '') === 'geometry') {
@@ -109,9 +114,13 @@ final class ZoneController
         }
         $limit = min(self::MAX_WITH_GEOMETRY, max(1, (int) ($_GET['limit'] ?? self::BOX_LIMIT)));
         [$where, $args] = $box->where();
+        // Sürüm ve satırlar aynı anlık görüntüden okunur; yoksa araya giren bir yazma sürümü veriden ileri taşır.
+        $this->pdo->beginTransaction();
+        $revision = $this->revision();
         $stmt = $this->pdo->prepare('SELECT ' . self::FULL_COLUMNS . " FROM zones WHERE $where ORDER BY area_m2 DESC, id DESC LIMIT " . ($limit + 1));
         $stmt->execute($args);
         $rows = $stmt->fetchAll();
+        $this->pdo->commit();
         $truncated = count($rows) > $limit;
         $rows = array_slice($rows, 0, $limit);
         Json::send([
@@ -119,7 +128,18 @@ final class ZoneController
             'count' => count($rows),
             'truncated' => $truncated,
             'bbox' => $box->boxes,
+            'revision' => $revision,
         ]);
+    }
+
+    /** Bölgelerin sürümü (zone_revision; tetikleyiciler artırır). Tablo yoksa eski şema: 0. */
+    private function revision(): int
+    {
+        try {
+            return (int) $this->pdo->query('SELECT rev FROM zone_revision WHERE id = 1')->fetchColumn();
+        } catch (\PDOException) {
+            return 0;
+        }
     }
 
     /** Bütün bölgelerin kapsadığı kutu: [batı, güney, doğu, kuzey] ya da bölge yoksa null. */

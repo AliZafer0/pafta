@@ -99,7 +99,8 @@
   const zones = new Map();
   let selectedId = null;
   let seq = 0;
-  const findByDbId = (dbId) => [...zones.values()].find((z) => z.dbId === dbId) || null;
+  const byDb = new Map(); // veritabanı kimliği → bölge
+  const findByDbId = (dbId) => byDb.get(dbId) || null;
 
   // Seçili bölgenin taraması: her renk için bir SVG deseni
   function hatch(color) {
@@ -145,6 +146,7 @@
     const geometry = layer.toGeoJSON().geometry;
     const z = { id, dbId, name, layer, geometry, metrics: metrics(geometry), style: { ...DEFAULT_STYLE, ...style } };
     zones.set(id, z);
+    if (dbId) byDb.set(dbId, z);
     layerGroup.addLayer(layer);
     layer.bindTooltip(esc(name), { permanent: true, direction: 'center', className: 'bolge-etiket', interactive: false });
     layer.on('click', (e) => {
@@ -169,6 +171,7 @@
     if (selectedId === id) select(null);
     layerGroup.removeLayer(z.layer);
     zones.delete(id);
+    if (z.dbId && byDb.get(z.dbId) === z) byDb.delete(z.dbId);
     updateAntet();
   }
 
@@ -308,6 +311,10 @@
         : await api('/api/v1/zones', { method: 'POST', body });
       const isNew = !z.dbId;
       z.dbId = data.id;
+      byDb.set(z.dbId, z);
+      z.savedAt = performance.now();
+      cache.own += 1;
+      forget(z.dbId); // önbellekteki satır eskidi; görünen alan yüklenince tazesi gelir
       if (z.id === selectedId) saveState.textContent = `Kaydedildi · ${fmtTime()}`;
       if (isNew) loadList();
       return true;
@@ -340,7 +347,11 @@
     clearTimeout(timers.get(id));
     await z._saving;
     try {
-      if (z.dbId) await api(`/api/v1/zones/${z.dbId}`, { method: 'DELETE' });
+      if (z.dbId) {
+        await api(`/api/v1/zones/${z.dbId}`, { method: 'DELETE' });
+        cache.own += 1;
+        forget(z.dbId);
+      }
       removeZone(id);
       toast(`${z.name} silindi.`);
       loadList();
@@ -555,11 +566,19 @@
     select(z.id, { focus: true });
   });
 
-  // ---------- Görünen alana göre yükleme ----------
-  // Bölgeler bir kerede değil, haritanın görünen alanına (biraz taşkın) göre istenir: GET /api/v1/zones?bbox=…
-  // Sınırına takılmadan tümü gelmiş kutular hatırlanır; harita onların içinde kaldıkça yeni istek gitmez.
+  // ---------- Görünen alana göre yükleme ve istemci önbelleği ----------
+  // Bölgeler haritanın görünen alanına (biraz taşkın) göre istenir: GET /api/v1/zones?bbox=…
+  // Üç katman:
+  //  1. Haritadaki katmanlar (zones): en çok LIVE_CAP. Taşınca görünen alanın dışındaki, en uzun süredir görülmeyenler kalkar.
+  //  2. Satır önbelleği (cache.rows): sunucudan gelen satırlar, en çok ROW_CAP, en eski kullanılan önce düşer.
+  //     Haritadan kalkan bölge geri dönülünce buradan, istek atılmadan çizilir.
+  //  3. Kapsama kutuları (cache.covered): sınıra takılmadan tümü gelmiş kutular. Görünen alan birinin içindeyse istek gitmez.
+  // Her yanıt sunucunun bölge sürümünü taşır. Sürüm bizim yazdıklarımızın ötesinde değiştiyse (başka sekme, başka kişi)
+  // 2 ve 3 boşaltılır; haritadakiler yeni yanıtla uzlaştırılır: değişen yeniden çizilir, silinen kalkar.
   const VIEW_LIMIT = 500;
-  const view = { busy: false, again: false, boxes: [], truncated: false };
+  const LIVE_CAP = 1200;
+  const ROW_CAP = 5000;
+  const cache = { rows: new Map(), covered: [], revision: null, own: 0, ctrl: null, truncated: false, fetches: 0, hits: 0 };
   const r5 = (v) => Math.round(v * 1e5) / 1e5;
   function viewBox(pad = 0.3) {
     const b = map.getBounds().pad(pad);
@@ -573,37 +592,169 @@
     if (e > 180) e -= 360;
     return [r5(w), r5(s), r5(e), r5(n)];
   }
+  /**
+   * Kutuyu görünen genişliğin yarısına yakın, 2'nin kuvveti derecelik bir ızgaraya dışa doğru yuvarlar.
+   * İleri geri kaydırınca aynı kutular istenir; kapsama kutuları birbirini daha çok içerir.
+   */
+  function snap(box) {
+    if (box[0] > box[2]) return box;
+    const cell = 2 ** Math.round(Math.log2(Math.max(1e-4, (box[2] - box[0]) / 2)));
+    const lo = (v, min) => Math.max(min, Math.floor(v / cell) * cell);
+    const hi = (v, max) => Math.min(max, Math.ceil(v / cell) * cell);
+    return [r5(lo(box[0], -180)), r5(lo(box[1], -90)), r5(hi(box[2], 180)), r5(hi(box[3], 90))];
+  }
+  const parts = (b) => (b[0] > b[2] ? [[b[0], b[1], 180, b[3]], [-180, b[1], b[2], b[3]]] : [b]);
   const inside = (a, b) => a[0] <= a[2] && b[0] <= b[2] && a[0] >= b[0] && a[2] <= b[2] && a[1] >= b[1] && a[3] <= b[3];
-  async function loadView({ force = false } = {}) {
-    if (view.busy) return void (view.again = true);
-    // görünen alan daha önce taşkınıyla yüklenmiş bir kutunun içindeyse istek gerekmez
-    if (!force && view.boxes.some((b) => inside(viewBox(0), b))) return;
-    const box = viewBox();
-    view.busy = true;
-    try {
-      const data = await api(`/api/v1/zones?bbox=${box.join(',')}&limit=${VIEW_LIMIT}`);
-      for (const row of data.items) {
-        if (findByDbId(row.id)) continue;
-        const layer = layerFromGeometry(row.geometry);
-        if (layer) addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id });
+  const meets = (a, b) => parts(a).some((p) => parts(b).some((q) => p[0] <= q[2] && p[2] >= q[0] && p[1] <= q[3] && p[3] >= q[1]));
+  function rowBox(row) {
+    const ring = row.bbox?.coordinates?.[0];
+    if (ring?.length) {
+      const xs = ring.map((c) => c[0]), ys = ring.map((c) => c[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    }
+    return turf.bbox({ type: 'Feature', geometry: row.geometry, properties: {} });
+  }
+  /** Bölge yerelde değişiyor ya da kaydediliyor mu? Öyleyse sunucudaki eski hâliyle ezilmez, haritadan kaldırılmaz. */
+  const busyZone = (z) => z.id === selectedId || timers.has(z.id) || z._pending > 0;
+
+  function remember(row) {
+    cache.rows.delete(row.id);
+    cache.rows.set(row.id, { row, box: rowBox(row) });
+    while (cache.rows.size > ROW_CAP) {
+      const [old, e] = cache.rows.entries().next().value;
+      cache.rows.delete(old);
+      // bu satırı içeren kapsama artık eksik
+      cache.covered = cache.covered.filter((b) => !meets(b, e.box));
+    }
+  }
+  const forget = (dbId) => cache.rows.delete(dbId);
+  function invalidate() {
+    cache.rows.clear();
+    cache.covered = [];
+  }
+  function zoneFromRow(row) {
+    const layer = layerFromGeometry(row.geometry);
+    if (!layer) return null;
+    const z = addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id });
+    z.stamp = row.updated_at;
+    z.seen = performance.now();
+    return z;
+  }
+  /** Önbellekteki, kutuyla kesişen ama haritada olmayan bölgeleri çizer (ağsız). */
+  function materialize(box) {
+    let n = 0;
+    for (const [id, e] of cache.rows) {
+      if (!findByDbId(id) && meets(e.box, box) && zoneFromRow(e.row)) n++;
+    }
+    return n;
+  }
+  /** Haritadaki katman sayısını sınırda tutar: görünmeyen, en uzun süredir görülmeyen önce kalkar (önbellekte kalır). */
+  function evict(vis) {
+    if (zones.size <= LIVE_CAP) return 0;
+    const out = [...zones.values()]
+      .filter((z) => z.dbId && !busyZone(z) && !meets(z.metrics.bbox, vis))
+      .sort((p, q) => (p.seen ?? 0) - (q.seen ?? 0));
+    let n = 0;
+    while (zones.size > LIVE_CAP * 0.85 && n < out.length) removeZone(out[n++].id);
+    return n;
+  }
+  function touch(vis) {
+    const now = performance.now();
+    for (const z of zones.values()) if (meets(z.metrics.bbox, vis)) z.seen = now;
+  }
+  /**
+   * Taze yanıtla haritadakileri uzlaştırır: sunucuda değişmiş olanı yeniden çizer; kutu tam geldiyse kutuda olup
+   * yanıtta olmayanı (başka yerde silinmiş) kaldırır. İstekten sonra yerelde kaydedilmiş bölgelere dokunmaz.
+   */
+  function reconcile(box, items, truncated, started) {
+    const ids = new Set();
+    for (const row of items) {
+      ids.add(row.id);
+      const z = findByDbId(row.id);
+      if (z && z.stamp !== row.updated_at && !busyZone(z) && !((z.savedAt ?? 0) > started)) {
+        removeZone(z.id);
+        zoneFromRow(row);
       }
-      if (!data.truncated) view.boxes = [...view.boxes.filter((b) => !inside(b, box)), box].slice(-20);
-      if (data.truncated && !view.truncated) toast(`Bu alanda çok bölge var: en büyük ${num(VIEW_LIMIT)} tanesi gösteriliyor. Yakınlaştırınca ötekiler de gelir.`);
-      view.truncated = data.truncated;
+    }
+    if (truncated) return;
+    for (const z of [...zones.values()]) {
+      if (z.dbId && !ids.has(z.dbId) && !busyZone(z) && !((z.savedAt ?? 0) > started) && inside(z.metrics.bbox, box)) removeZone(z.id);
+    }
+  }
+  function cacheStatus(busy) {
+    const el = $('#antet-sayi');
+    el.setAttribute('aria-busy', String(!!busy));
+    el.title = `Haritada ${num(zones.size)} · önbellekte ${num(cache.rows.size)} bölge · ${num(cache.fetches)} istek, ${num(cache.hits)} kez önbellekten`;
+  }
+  /** Sürüm bizim yazdıklarımızdan fazla ilerlediyse başkası değiştirmiştir. */
+  function foreignChange(revision) {
+    const ours = cache.revision !== null && revision === cache.revision + cache.own;
+    const changed = cache.revision !== null && !ours && revision !== cache.revision;
+    cache.revision = revision;
+    cache.own = 0;
+    return changed;
+  }
+
+  async function loadView({ force = false } = {}) {
+    const vis = viewBox(0);
+    touch(vis);
+    // görünen alan tümü gelmiş bir kutunun içindeyse istek gerekmez: eksik katmanlar önbellekten çizilir
+    if (!force && cache.covered.some((b) => inside(vis, b))) {
+      cache.ctrl?.abort();
+      materialize(viewBox());
+      evict(vis);
+      cache.hits++;
+      cacheStatus(false);
+      refreshFrame();
+      return;
+    }
+    const box = snap(viewBox());
+    cache.ctrl?.abort(); // haritayı kaydırmaya devam ettiyse eski isteğin yanıtı artık gereksiz
+    const ctrl = (cache.ctrl = new AbortController());
+    const started = performance.now();
+    cacheStatus(true);
+    try {
+      const data = await api(`/api/v1/zones?bbox=${box.join(',')}&limit=${VIEW_LIMIT}`, { signal: ctrl.signal });
+      cache.fetches++;
+      if (foreignChange(data.revision)) invalidate();
+      for (const row of data.items) remember(row);
+      reconcile(box, data.items, data.truncated, started);
+      if (!data.truncated) cache.covered = [...cache.covered.filter((b) => !inside(b, box)), box].slice(-40);
+      materialize(viewBox());
+      evict(viewBox(0));
+      if (data.truncated && !cache.truncated) toast(`Bu alanda çok bölge var: en büyük ${num(VIEW_LIMIT)} tanesi gösteriliyor. Yakınlaştırınca ötekiler de gelir.`);
+      cache.truncated = data.truncated;
     } catch (err) {
+      if (err.name === 'AbortError') return;
       toast(`Bölgeler yüklenemedi: ${err.message}`);
+    } finally {
+      if (cache.ctrl === ctrl) {
+        cache.ctrl = null;
+        cacheStatus(false);
+      }
     }
-    view.busy = false;
     refreshFrame();
-    if (view.again) {
-      view.again = false;
-      loadView();
-    }
   }
   map.on('moveend', debounce(() => loadView(), 250));
 
+  // Sekmeye dönünce ve açıkken dakikada bir: yalnız sürüme bak, başkası değiştirdiyse görünen alanı tazele.
+  async function checkRevision() {
+    if (document.hidden || cache.revision === null || cache.ctrl) return;
+    try {
+      const { revision } = await api('/api/v1/zones?revision=1');
+      if (foreignChange(revision)) {
+        invalidate();
+        await loadView({ force: true });
+      }
+    } catch {
+      /* bağlantı yoksa bir sonraki denemede */
+    }
+  }
+  document.addEventListener('visibilitychange', () => !document.hidden && checkRevision());
+  setInterval(checkRevision, 60_000);
+
   async function loadZones({ fit = true } = {}) {
-    view.boxes = [];
+    invalidate();
     if (fit) {
       try {
         const ex = await api('/api/v1/zones?extent=1');
