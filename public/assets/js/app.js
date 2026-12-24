@@ -101,6 +101,9 @@
   let seq = 0;
   const byDb = new Map(); // veritabanı kimliği → bölge
   const findByDbId = (dbId) => byDb.get(dbId) || null;
+  // Geri al / yinele için bölgenin kalıcı tutamağı. Önbellekten düşüp yeniden çizilen ya da silinip geri getirilen
+  // bölge yeni yerel kimlik ve (geri getirilince) yeni veritabanı kimliği alır; komutlar bu tutamakla onu yine bulur.
+  const refsByDb = new Map(); // veritabanı kimliği → tutamak
 
   // Seçili bölgenin taraması: her renk için bir SVG deseni
   function hatch(color) {
@@ -141,10 +144,13 @@
     };
   }
 
-  function addZone({ layer, name, style, dbId }) {
+  function addZone({ layer, name, style, dbId, ref }) {
     const id = `z${++seq}`;
     const geometry = layer.toGeoJSON().geometry;
     const z = { id, dbId, name, layer, geometry, metrics: metrics(geometry), style: { ...DEFAULT_STYLE, ...style } };
+    z.ref = ref ?? (dbId && refsByDb.get(dbId)) ?? { id, dbId: dbId ?? null };
+    z.ref.id = id;
+    if (dbId) refsByDb.set(dbId, z.ref);
     z.savedGeometry = dbId ? geometry : null; // çakışmada "geri al" buna döner
     z.okOverlaps = new Set(); // kullanıcının örtüşmesine izin verdiği bölgeler (veritabanı kimliği)
     z.conflict = null;
@@ -157,7 +163,10 @@
       if (!drawer) select(id);
     });
     layer.on('edit', () => {
+      const before = z.geometry;
+      vertexAt = performance.now();
       z.geometry = layer.toGeoJSON().geometry;
+      undoStack.record({ kind: 'geometri', ref: z.ref, label: 'köşe düzenlemesi', before, after: z.geometry });
       z.metrics = metrics(z.geometry);
       if (overlapFor === id) clearOverlaps(); // eski kesişimler artık geçerli değil
       if (z.conflict) hideConflict(z); // yeni kayıt yeniden denetler
@@ -232,8 +241,10 @@
   $('#renkler').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-renk]');
     const z = zones.get(selectedId);
-    if (!btn || !z) return;
+    if (!btn || !z || btn.dataset.renk === z.style.stroke) return;
+    const before = clone(z.style);
     z.style.stroke = z.style.fill = btn.dataset.renk;
+    undoStack.record({ kind: 'stil', ref: z.ref, label: 'renk', before, after: clone(z.style) });
     applyStyle(z);
     renderSelected();
     scheduleSave(z.id);
@@ -242,14 +253,19 @@
   $('#stil-dolgu').addEventListener('input', (e) => {
     const z = zones.get(selectedId);
     if (!z) return;
+    const before = clone(z.style);
     z.style.fillOpacity = Number(e.target.value);
+    // sürgü sürüklenirken her adım ayrı kayıt olmasın: aynı bölgenin art arda dolgu değişiklikleri birleşir
+    undoStack.record({ kind: 'stil', ref: z.ref, label: 'dolgu', before, after: clone(z.style), merge: 'dolgu' });
     applyStyle(z);
     scheduleSave(z.id);
   });
   $('#stil-cizgi').addEventListener('change', (e) => {
     const z = zones.get(selectedId);
     if (!z) return;
+    const before = clone(z.style);
     z.style.dashArray = e.target.value || null;
+    undoStack.record({ kind: 'stil', ref: z.ref, label: 'çizgi', before, after: clone(z.style) });
     applyStyle(z);
     scheduleSave(z.id);
   });
@@ -260,6 +276,7 @@
     const name = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 190);
     if (!name) return void (nameInput.value = z.name);
     if (name === z.name) return;
+    undoStack.record({ kind: 'ad', ref: z.ref, label: 'ad', before: z.name, after: name });
     z.name = name;
     z.layer.setTooltipContent(esc(name));
     scheduleSave(z.id, 0);
@@ -323,6 +340,8 @@
         : await api('/api/v1/zones', { method: 'POST', body });
       const isNew = !z.dbId;
       z.dbId = data.id;
+      z.ref.dbId = data.id;
+      refsByDb.set(data.id, z.ref);
       z.savedGeometry = sent;
       if (z.conflict) hideConflict(z);
       byDb.set(z.dbId, z);
@@ -360,11 +379,15 @@
     deleteDialog.showModal();
     deleteDialog.addEventListener('close', () => deleteDialog.returnValue === 'sil' && deleteZone(id), { once: true });
   }
-  async function deleteZone(id) {
+  /** Bölgeyi sunucudan ve haritadan siler. record: geçmişe yazılsın mı (geri alma kendi işini yazmaz). */
+  async function deleteZone(id, { record = true, quiet = false } = {}) {
     const z = zones.get(id);
-    if (!z) return;
+    if (!z) return false;
     clearTimeout(timers.get(id));
+    if (timers.has(id)) await save(id); // bekleyen düzenleme önce yazılsın: geri alınca aynısı gelsin
+    timers.delete(id);
     await z._saving;
+    const snapshot = { name: z.name, geometry: z.geometry, style: clone(z.style) };
     try {
       if (z.dbId) {
         await api(`/api/v1/zones/${z.dbId}`, { method: 'DELETE' });
@@ -372,14 +395,18 @@
         forget(z.dbId);
       }
       removeZone(id);
-      toast(`${z.name} silindi.`);
+      if (record) undoStack.record({ kind: 'sil', ref: z.ref, label: `${z.name} silme`, snapshot });
+      if (!quiet) toast(`${z.name} silindi.${record ? ' Ctrl+Z ile geri alabilirsin.' : ''}`);
       loadList();
+      return true;
     } catch (err) {
       toast(err.status === 404 ? 'Bölge zaten silinmiş.' : `Silinemedi: ${err.message}`);
       if (err.status === 404) {
         removeZone(id);
         loadList();
+        return true;
       }
+      return false;
     }
   }
   $('#sil').addEventListener('click', () => askDelete(selectedId));
@@ -415,12 +442,17 @@
   map.on(L.Draw.Event.CREATED, (e) => {
     const n = zones.size + 1;
     const z = addZone({ layer: e.layer, name: `Bölge ${n}`, style: clone(DEFAULT_STYLE) });
+    undoStack.record({ kind: 'ciz', ref: z.ref, label: `${z.name} çizimi`, snapshot: { name: z.name, geometry: z.geometry, style: clone(z.style) } });
     select(z.id);
     save(z.id);
     nameInput.focus();
     nameInput.select();
   });
+  // Köşe sürüklenip bırakılınca tarayıcı haritaya bir de "tık" yollar; bu seçimi düşürüp düzenlemeyi kapatmasın.
+  let vertexAt = 0;
+  map.on('draw:editvertex draw:editmove draw:editresize', () => (vertexAt = performance.now()));
   map.on('click', () => {
+    if (performance.now() - vertexAt < 400) return;
     if (!drawer) select(null);
   });
 
@@ -699,6 +731,7 @@
       clearOverlaps();
       save(z.id);
     } else if (z.savedGeometry) {
+      undoStack.record({ kind: 'geometri', ref: z.ref, label: 'son kayda dönüş', before: z.geometry, after: z.savedGeometry });
       restoreGeometry(z, z.savedGeometry);
       hideConflict(z);
       clearOverlaps();
@@ -707,8 +740,10 @@
     } else {
       hideConflict(z);
       clearOverlaps();
+      clearTimeout(timers.get(z.id));
+      undoStack.record({ kind: 'sil', ref: z.ref, label: `${z.name} çizimini silme`, snapshot: { name: z.name, geometry: z.geometry, style: clone(z.style) } });
       removeZone(z.id);
-      toast('Çizim silindi.');
+      toast('Çizim silindi. Ctrl+Z ile geri alabilirsin.');
     }
   });
   function restoreGeometry(z, geometry) {
@@ -1354,10 +1389,161 @@
     }
   });
 
+  // ---------- Geri al / yinele ----------
+  // Komut yığını. Her komut "önce" ve "sonra" durumunu taşır; geri alma öncekini, yineleme sonrakini uygular ve
+  // sunucuya her zamanki kayıt yoluyla yazar (çakışma denetimi dahil). Komutlar sırayla çalışır.
+  // Kapsam: çizim, silme, köşe düzenlemesi, ad, renk/dolgu/çizgi. İçe aktarma ve sunucudaki başka değişiklikler dışarıda.
+  const undoStack = (() => {
+    const LIMIT = 100;
+    const MERGE_MS = 1500;
+    const undo = [];
+    const redo = [];
+    let replaying = false;
+    let queue = Promise.resolve();
+    let flashTimer;
+    const flash = (t) => {
+      if (drawer) return; // çizim ipucunun üstüne yazma
+      hint(t);
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => !drawer && hint(''), 2500);
+    };
+    const buttons = { geri: $('[data-gecmis="geri"]'), ileri: $('[data-gecmis="ileri"]') };
+
+    function render() {
+      const u = undo.at(-1);
+      const r = redo.at(-1);
+      buttons.geri.disabled = !u;
+      buttons.ileri.disabled = !r;
+      const t1 = u ? `Geri al: ${u.label} (Ctrl+Z)` : 'Geri al (Ctrl+Z)';
+      const t2 = r ? `Yinele: ${r.label} (Ctrl+Shift+Z)` : 'Yinele (Ctrl+Shift+Z)';
+      buttons.geri.title = t1;
+      buttons.geri.setAttribute('aria-label', t1);
+      buttons.ileri.title = t2;
+      buttons.ileri.setAttribute('aria-label', t2);
+    }
+
+    function record(cmd) {
+      if (replaying) return;
+      const last = undo.at(-1);
+      const now = performance.now();
+      if (cmd.merge && last && last.merge === cmd.merge && last.ref === cmd.ref && now - last.at < MERGE_MS) {
+        last.after = cmd.after;
+        last.at = now;
+      } else {
+        undo.push({ ...cmd, at: now });
+        if (undo.length > LIMIT) undo.shift();
+      }
+      redo.length = 0;
+      render();
+    }
+
+    /** Tutamağın bugünkü bölgesi: haritadaysa o, değilse sunucudan açılır. */
+    async function live(ref) {
+      const z = zones.get(ref.id);
+      if (z) return z;
+      if (ref.dbId) {
+        const opened = await openDb(ref.dbId, { focus: false });
+        if (opened) return opened;
+      }
+      return null;
+    }
+
+    async function recreate(ref, snap) {
+      const layer = layerFromGeometry(snap.geometry);
+      if (!layer) return null;
+      if (ref.dbId) refsByDb.delete(ref.dbId);
+      ref.dbId = null;
+      const z = addZone({ layer, name: snap.name, style: clone(snap.style), ref });
+      select(z.id);
+      await save(z.id);
+      return z;
+    }
+
+    function setStyle(z, style) {
+      z.style = clone(style);
+      applyStyle(z);
+      renderSelected();
+      scheduleSave(z.id, 0);
+      loadList();
+    }
+
+    function setName(z, name) {
+      z.name = name;
+      z.layer.setTooltipContent(esc(name));
+      if (z.id === selectedId) nameInput.value = name;
+      scheduleSave(z.id, 0);
+    }
+
+    /** Komutu bir yöne uygular; bölge bulunamazsa false. */
+    async function apply(cmd, back) {
+      if ((cmd.kind === 'ciz' && back) || (cmd.kind === 'sil' && !back)) {
+        const z = await live(cmd.ref);
+        if (!z) return !cmd.ref.dbId; // hiç kaydedilmemiş ve artık yoksa zaten istenen durumdayız
+        return deleteZone(z.id, { record: false, quiet: true });
+      }
+      if (cmd.kind === 'ciz' || cmd.kind === 'sil') return !!(await recreate(cmd.ref, cmd.snapshot));
+      const z = await live(cmd.ref);
+      if (!z) return false;
+      const value = back ? cmd.before : cmd.after;
+      if (cmd.kind === 'geometri') {
+        restoreGeometry(z, value);
+        if (overlapFor === z.id) clearOverlaps();
+        if (z.conflict) hideConflict(z);
+        scheduleSave(z.id, 0);
+      } else if (cmd.kind === 'stil') setStyle(z, value);
+      else if (cmd.kind === 'ad') setName(z, value);
+      if (z.id !== selectedId) select(z.id);
+      if (!map.getBounds().intersects(z.layer.getBounds())) map.fitBounds(z.layer.getBounds(), { padding: [60, 60], maxZoom: 17, animate: !reduceMotion });
+      return true;
+    }
+
+    function step(back) {
+      queue = queue.then(async () => {
+        const from = back ? undo : redo;
+        const to = back ? redo : undo;
+        const cmd = from.pop();
+        if (!cmd) return;
+        render();
+        replaying = true;
+        let ok = false;
+        try {
+          ok = await apply(cmd, back);
+        } catch (err) {
+          toast(`${back ? 'Geri alınamadı' : 'Yinelenemedi'}: ${err.message}`);
+        } finally {
+          replaying = false;
+        }
+        if (ok) {
+          to.push(cmd);
+          flash(`${back ? 'Geri alındı' : 'Yinelendi'}: ${cmd.label}`);
+        } else {
+          toast(`${cmd.label}: bölge artık yok, bu adım atlandı.`);
+        }
+        render();
+      });
+      return queue;
+    }
+
+    buttons.geri.addEventListener('click', () => step(true));
+    buttons.ileri.addEventListener('click', () => step(false));
+    render();
+    return { record, undo: () => step(true), redo: () => step(false), get sizes() { return [undo.length, redo.length]; } };
+  })();
+
   // ---------- Yardım ve klavye ----------
   $('#yardim-ac').addEventListener('click', () => $('#yardim').showModal());
 
   document.addEventListener('keydown', (e) => {
+    // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (macOS'ta Cmd). Yazı alanında tarayıcının kendi geri alması çalışsın.
+    const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+    const k = e.key.toLowerCase();
+    if (mod && (k === 'z' || k === 'y') && !e.target.closest('input, select, textarea, dialog')) {
+      e.preventDefault();
+      const back = k === 'z' && !e.shiftKey;
+      if (drawer && back && drawer.deleteLastVertex && drawer._markers?.length) drawer.deleteLastVertex();
+      else if (!drawer) back ? undoStack.undo() : undoStack.redo();
+      return;
+    }
     if (e.target.closest('input, select, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey) {
       if (e.key === 'Escape' && !results.hidden) results.hidden = true;
       return;

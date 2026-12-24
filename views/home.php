@@ -34,6 +34,8 @@ $asset = static function (string $path): string {
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1"/><path d="M5 15V5h10"/></symbol>
     <symbol id="i-overlap" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="11" height="11" rx="1"/><rect x="9.5" y="8.5" width="11" height="11" rx="1"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.8" r=".6"/></symbol>
   </svg>
 
@@ -71,6 +73,8 @@ $asset = static function (string $path): string {
         <button type="button" data-arac="cokgen" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
         <button type="button" data-arac="dikdortgen" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
         <button type="button" data-arac="sigdir" aria-label="Bütün bölgeleri göster (F)" title="Bütün bölgeleri göster (F)"><svg class="ik" aria-hidden="true"><use href="#i-fit"/></svg></button>
+        <button type="button" data-gecmis="geri" aria-label="Geri al (Ctrl+Z)" title="Geri al (Ctrl+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-undo"/></svg></button>
+        <button type="button" data-gecmis="ileri" aria-label="Yinele (Ctrl+Shift+Z)" title="Yinele (Ctrl+Shift+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-redo"/></svg></button>
       </div>
       <p class="ipucu" id="ipucu" role="status" aria-live="polite"></p>
 
@@ -179,6 +183,8 @@ $asset = static function (string $path): string {
           <tr><td><kbd>X</kbd></td><td>Seçili bölgeyle kesişen bölgeler (ortak alanlar haritada taranır)</td></tr>
           <tr><td><kbd>N</kbd></td><td>Haritanın ortasındaki nokta hangi bölgelerin içinde?</td></tr>
           <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
+          <tr><td><kbd>Ctrl</kbd> + <kbd>Z</kbd></td><td>Geri al: çizim, silme, köşe taşıma, ad ve stil (son 100 adım). Çokgen çizerken son köşeyi siler</td></tr>
+          <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd>, <kbd>Ctrl</kbd> + <kbd>Y</kbd></td><td>Yinele</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
         </tbody>
       </table>

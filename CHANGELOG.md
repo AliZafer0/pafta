@@ -6,6 +6,7 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Eklendi
 
+- Geri al / yinele: araç çubuğunda iki düğme, <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd>. Çizim, silme, köşe düzenlemesi, son kayda dönüş, ad ve stil adımları (son 100) sunucuya yazılarak geri alınır. Silinen bölge geri getirilince yeni kimlik alır; komutlar bölgeyi kalıcı bir tutamakla izler, haritadan kalkmış bölge sunucudan açılır. Çokgen çizerken <kbd>Ctrl</kbd>+<kbd>Z</kbd> son köşeyi siler.
 - Kaydetmeden önce çakışma denetimi: `POST`/`PUT /api/v1/zones` gövdesinde `on_overlap: "reject"` verilirse başka bölgeyle örtüşen geometri kaydedilmez, `409 overlap` döner (`message`, `blocking`, `intersections`). `allow_overlap_with` kullanıcının onayladığı bölgelere izin verir. Arayüz her kaydı bu denetimle yapar: panelde uyarı, ortak alan haritada taranır; **Yine de kaydet**, **Son kayda dön** ya da yeni çizimde **Çizimi sil**.
 - Kesişim sorgusu: `GET /api/v1/zones/{id}/intersections` ve kaydedilmemiş geometri için `POST /api/v1/zones/intersections`. Uzamsal dizinle süzme, `ST_Intersects`, `ST_Intersection` ile ortak parça. Yalnız çokgen parçalardan küresel ortak alan, örtüşme/değme ayrımı, iki yönlü oran, içinde/kapsıyor ilişkisi. Arayüzde **Kesişenleri bul** (<kbd>X</kbd>), ortak alanlar haritada taranır.
 - Nokta sorgusu `GET /api/v1/zones?point=boylam,enlem`: noktayı içeren bölgeler, uzamsal dizinle süzülüp `ST_Contains` ile denetlenir, en içteki önce. Kenarın üstündeki nokta `edge: true` ile işaretlenir. `Geo\Point` ayrıştırıcısı.
@@ -35,6 +36,8 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Düzeltildi
 
+- Köşe sürüklenip bırakılınca haritaya giden tık bölge seçimini düşürüyor, köşe düzenlemesi kapanıyordu.
+- Demo uyarısı olmayan kurulumlarda harita tam boy olmuyor, sağ panelin içeriği kadar kısalıyordu.
 - Kesişim sorgusunda API ile alanı (`area_m2`) verilmeden kaydedilmiş bölgenin payı (`share_of_zone`) 0 görünüyordu; alan artık geometriden hesaplanıyor.
 - `MAX_ZONES` yarışı: eşzamanlı eklemeler sınırı aşabiliyordu. Sayma ve ekleme artık adlandırılmış kilit altında yapılıyor.
 - `DELETE /api/v1/zones?ids[]=…` gibi dizi biçimli parametre artık uyarı üretmiyor, `400` dönüyor.

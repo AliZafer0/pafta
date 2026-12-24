@@ -129,7 +129,7 @@ a { color: var(--parsel); }
 }
 
 /* ---------- Ana düzen ---------- */
-.duzen { display: grid; grid-template-columns: 1fr var(--yan); min-height: 0; }
+.duzen { grid-row: 3; display: grid; grid-template-columns: 1fr var(--yan); min-height: 0; } /* demo uyarısı yokken de son (1fr) satır */
 
 /* Pafta: harita, çevresinde koordinat çerçevesi */
 .pafta { position: relative; min-height: 0; padding: var(--kenar); }
@@ -185,6 +185,8 @@ a { color: var(--parsel); }
 }
 .araclar button:last-child { border-bottom: 0; }
 .araclar button:hover { background: #fff; }
+.araclar [data-gecmis='geri'] { border-top: 3px double var(--cizgi-koyu); }
+.araclar button:disabled { color: var(--cizgi-koyu); background: transparent; cursor: default; }
 .araclar button[aria-pressed='true'] { background: var(--parsel); color: #fff; }
 .araclar svg { width: 20px; height: 20px; }
 .araclar [data-arac='cokgen'] circle { fill: currentColor; }

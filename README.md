@@ -168,6 +168,16 @@ Arayüzde seçili bölgenin **Kesişenleri bul** düğmesi (<kbd>X</kbd>) o anki
 
 Arayüz her kaydı bu denetimle yapar. Çizilen ya da düzenlenen bölge başka bir bölgeyle örtüşürse kaydedilmez. Panelde hangi bölgeyle ne kadar örtüştüğü yazar, ortak alan haritada taranır. **Yine de kaydet** o bölgelerle örtüşmeye izin verip kaydeder (aynı bölgeler için bir daha sorulmaz). **Son kayda dön** düzenlemeyi geri alır; hiç kaydedilmemiş yeni çizimde bu düğme **Çizimi sil** olur. Uyarıdan sonra düzenlemeyi sürdürüp çakışmayı gidermek de yeter: bir sonraki kayıt yeniden denetler.
 
+### Geri al / yinele
+
+Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").
+
+- **Kapsam:** çizim, silme, köşe düzenlemesi, **Son kayda dön**, ad, renk, dolgu ve çizgi. Son 100 adım tutulur. Dolgu sürgüsünün art arda hareketleri tek adım sayılır. İçe aktarma ve başka sekmelerden gelen değişiklikler geçmişe girmez.
+- **Sunucuya yazılır:** her adım her zamanki kayıt yoluyla gider (çakışma denetimi dahil). Silmeyi geri almak bölgeyi yeniden oluşturur; bölge yeni bir kimlik alır ve sonraki adımlar onu bulmaya devam eder. Çizimi geri almak bölgeyi sunucudan siler.
+- **Haritada olmayan bölge:** görünen alan değişince haritadan kalkmış bir bölgenin adımı geri alınırken bölge sunucudan açılır ve haritada gösterilir. Bu arada başka yerde silinmişse adım atlanır ve söylenir.
+- Çokgen çizerken <kbd>Ctrl</kbd> + <kbd>Z</kbd> son köşeyi siler. Ad kutusunda tarayıcının kendi geri alması çalışır.
+- Geçmiş sayfa yenilenince sıfırlanır.
+
 ### GeoJSON içe aktarma
 
 `POST /api/v1/zones/import` gövdesi GeoJSON belgesinin kendisidir. Belge FeatureCollection, tek bir Feature ya da çıplak bir Polygon/MultiPolygon olabilir. İçerik türü `application/geo+json` ya da `application/json` olmalıdır.
