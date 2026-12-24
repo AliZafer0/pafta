@@ -284,6 +284,68 @@ final class ImportApiTest extends TestCase
         }
     }
 
+    /** @param list<list<array{float, float}>> $rings */
+    private static function polygon(string $name, array ...$rings): array
+    {
+        return ['type' => 'Feature', 'properties' => ['name' => $name], 'geometry' => ['type' => 'Polygon', 'coordinates' => $rings]];
+    }
+
+    /** @return list<array{float, float}> */
+    private static function ring(float $w, float $s, float $e, float $n): array
+    {
+        return [[$w, $s], [$e, $s], [$e, $n], [$w, $n], [$w, $s]];
+    }
+
+    public function testFindsZonesContainingPoint(): void
+    {
+        $multi = ['type' => 'Feature', 'properties' => ['name' => 'Çok parça'], 'geometry' => ['type' => 'MultiPolygon', 'coordinates' => [
+            [self::ring(32, 37, 32.1, 37.1)],
+            [self::ring(33, 37, 33.1, 37.1)],
+        ]]];
+        [$status, $json] = self::post('/api/v1/zones/import', self::fc(
+            self::polygon('Büyük', self::ring(30, 37, 31, 38)),
+            self::polygon('Delikli', self::ring(30.2, 37.2, 30.8, 37.8), array_reverse(self::ring(30.4, 37.4, 30.6, 37.6))),
+            self::polygon('Küçük', self::ring(30.45, 37.45, 30.55, 37.55)),
+            $multi,
+        ));
+        self::assertSame(201, $status, json_encode($json));
+        $at = static function (string $q): array {
+            [$st, , $raw] = self::get("/api/v1/zones?point=$q");
+            return [$st, json_decode($raw, true)];
+        };
+        $names = static fn (array $json): array => array_column($json['items'], 'name');
+
+        [$st, $json] = $at('30.5,37.5');
+        self::assertSame(200, $st);
+        self::assertSame(['Küçük', 'Büyük'], $names($json), 'delikteki nokta delikli bölgede sayılmaz; en içteki önce');
+        self::assertSame([30.5, 37.5], $json['point']);
+        self::assertArrayNotHasKey('geometry', $json['items'][0], 'öntanımlı olarak geometri gelmez');
+        self::assertSame('Polygon', $json['items'][0]['bbox']['type'], 'haritayı yerleştirmek için sınır kutusu');
+        self::assertIsInt($json['revision']);
+
+        self::assertSame(['Delikli', 'Büyük'], $names($at('30.3,37.3')[1]));
+        self::assertSame(['Büyük'], $names($at('30.9,37.9')[1]));
+        self::assertSame(['Çok parça'], $names($at('33.05,37.05')[1]), 'çok parçalı bölgenin ikinci parçası');
+        self::assertSame([], $names($at('32.5,37.05')[1]), 'parçaların arası: kutu içerir, geometri içermez');
+        self::assertFalse($json['items'][0]['edge'] ?? true);
+        [, $edge] = $at('30,37.5');
+        self::assertSame(['Büyük'], $names($edge), 'sınırın üstü içeride sayılır');
+        self::assertTrue($edge['items'][0]['edge'], 've işaretlenir');
+        self::assertSame([true, false], array_column($at('30.4,37.5')[1]['items'], 'edge'), 'deliğin kenarı da sınırdır');
+        self::assertSame([], $names($at('-30.5,37.5')[1]));
+
+        [, $json] = $at('30.5,37.5&limit=1&with=geometry');
+        self::assertSame(['Küçük'], $names($json));
+        self::assertTrue($json['truncated']);
+        self::assertSame('Polygon', $json['items'][0]['geometry']['type']);
+
+        foreach (['30.5', '1e1,2', '200,0', '0,91', 'a,b', ''] as $bad) {
+            [$st, $json] = $at(rawurlencode($bad));
+            self::assertSame(400, $st, $bad);
+            self::assertSame('invalid_point', $json['error']);
+        }
+    }
+
     public function testRevisionTracksEveryWrite(): void
     {
         $rev = static fn (): int => json_decode(self::get('/api/v1/zones?revision=1')[2], true)['revision'];

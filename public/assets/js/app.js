@@ -551,7 +551,11 @@
   );
   listEl.addEventListener('click', async (e) => {
     const dbId = Number(e.target.closest('[data-db]')?.dataset.db);
-    if (!dbId) return;
+    if (dbId) openDb(dbId);
+  });
+
+  /** Veritabanındaki bölgeyi seçer; haritada yoksa sunucudan getirip ekler. */
+  async function openDb(dbId, { focus = true } = {}) {
     let z = findByDbId(dbId);
     if (!z) {
       try {
@@ -560,11 +564,13 @@
         if (!layer) throw new Error('geometri okunamadı');
         z = addZone({ layer, name: row.name, style: row.style || {}, dbId });
       } catch (err) {
-        return toast(`Bölge açılamadı: ${err.message}`);
+        toast(`Bölge açılamadı: ${err.message}`);
+        return null;
       }
     }
-    select(z.id, { focus: true });
-  });
+    select(z.id, { focus });
+    return z;
+  }
 
   // ---------- Görünen alana göre yükleme ve istemci önbelleği ----------
   // Bölgeler haritanın görünen alanına (biraz taşkın) göre istenir: GET /api/v1/zones?bbox=…
@@ -1115,37 +1121,77 @@
     if (!e.target.closest('#arama')) results.hidden = true;
   });
 
-  function showLocation(r) {
+  // Noktayı içeren bölgeler sunucudan gelir (GET /api/v1/zones?point=…, ST_Contains): haritada yalnız görünen
+  // bölgeler durduğu için istemci tek başına bilemez. Henüz kaydedilmemiş bölgeler istemcide denetlenir.
+  // En yakın bölge ise haritadakiler arasından hesaplanır.
+  let locationSeq = 0;
+  async function showLocation(r) {
+    const seq = ++locationSeq;
+    const box = $('#konum');
+    const head = `<strong class="baslik">${esc(r.name)}</strong>`;
+    const close = '<button type="button" class="kapat" aria-label="Kapat"><svg class="ik" aria-hidden="true"><use href="#i-close"/></svg></button>';
+    box.classList.remove('icinde');
+    box.innerHTML = `${head}Bölgelere bakılıyor…${close}`;
+    box.hidden = false;
     const pt = turf.point([r.lng, r.lat]);
-    const inside = [];
-    let nearest = null;
+    let server = { items: [], truncated: false };
+    let failed = null;
+    try {
+      server = await api(`/api/v1/zones?${new URLSearchParams({ point: `${r.lng.toFixed(7)},${r.lat.toFixed(7)}` })}`);
+    } catch (err) {
+      failed = err;
+    }
+    if (seq !== locationSeq) return; // bu arada başka bir nokta soruldu
+    const inside = server.items.map((row) => ({ dbId: row.id, name: row.name, area: row.area_m2, edge: row.edge }));
     for (const z of zones.values()) {
-      const f = { type: 'Feature', geometry: z.geometry, properties: {} };
-      if (turf.booleanPointInPolygon(pt, f)) {
-        inside.push(z);
-        continue;
-      }
-      const rings = z.geometry.type === 'Polygon' ? z.geometry.coordinates : z.geometry.coordinates.flat();
-      for (const ring of rings) {
-        const d = turf.distance(pt, turf.nearestPointOnLine(turf.lineString(ring), pt), { units: 'kilometers' }) * 1000;
-        if (!nearest || d < nearest.d) nearest = { z, d };
+      if (z.dbId) continue;
+      if (turf.booleanPointInPolygon(pt, { type: 'Feature', geometry: z.geometry, properties: {} }, { ignoreBoundary: false })) {
+        inside.push({ localId: z.id, name: z.name, area: z.metrics?.area ?? Infinity, edge: false });
       }
     }
-    const box = $('#konum');
-    box.classList.toggle('icinde', inside.length > 0);
+    inside.sort((a, b) => (a.area ?? 0) - (b.area ?? 0));
     let text;
     if (inside.length) {
-      text = `Bu yer ${inside.map((z) => `<b>${esc(z.name)}</b>`).join(', ')} içinde.`;
-      select(inside[0].id);
-    } else if (nearest) {
-      text = `Hiçbir bölgenin içinde değil. En yakın bölge <b>${esc(nearest.z.name)}</b>, ${esc(fmtLength(nearest.d))} uzakta.`;
+      const item = (x) => `<button type="button" class="bag" ${x.dbId ? `data-konum-db="${x.dbId}"` : `data-konum-yerel="${x.localId}"`}>${esc(x.name)}</button>${x.edge ? ' <small>(sınırında)</small>' : ''}`;
+      text = inside.length === 1
+        ? `Bu yer ${item(inside[0])} içinde.`
+        : `Bu yer iç içe ${inside.length}${server.truncated ? '+' : ''} bölgenin içinde, en içteki önce: ${inside.map(item).join(', ')}.`;
+      const first = inside[0];
+      if (first.dbId) openDb(first.dbId, { focus: false });
+      else select(first.localId);
     } else {
-      text = 'Haritada henüz bölge yok.';
+      let nearest = null;
+      for (const z of zones.values()) {
+        const rings = z.geometry.type === 'Polygon' ? z.geometry.coordinates : z.geometry.coordinates.flat();
+        for (const ring of rings) {
+          const d = turf.distance(pt, turf.nearestPointOnLine(turf.lineString(ring), pt), { units: 'kilometers' }) * 1000;
+          if (!nearest || d < nearest.d) nearest = { z, d };
+        }
+      }
+      if (failed) text = `Bölgeler sorulamadı: ${esc(failed.message)}`;
+      else if (nearest) text = `Hiçbir bölgenin içinde değil. Haritadakiler arasında en yakını <b>${esc(nearest.z.name)}</b>, ${esc(fmtLength(nearest.d))} uzakta.`;
+      else text = 'Hiçbir bölgenin içinde değil.';
     }
-    box.innerHTML = `<strong class="baslik">${esc(r.name)}</strong>${text}<button type="button" class="kapat" aria-label="Kapat"><svg class="ik" aria-hidden="true"><use href="#i-close"/></svg></button>`;
-    box.hidden = false;
+    box.classList.toggle('icinde', inside.length > 0);
+    box.innerHTML = head + text + close;
   }
+
+  /** Haritadaki bir noktayı sorar: işaret koyar ve içeren bölgeleri gösterir. */
+  function askPoint(latlng, name) {
+    const ll = L.latLng(latlng.lat, ((((latlng.lng + 180) % 360) + 360) % 360) - 180); // sonsuz kayan haritada boylamı sar
+    pin.setLatLng(latlng).addTo(map);
+    showLocation({ name: name || `${num(ll.lat, 5)}, ${num(ll.lng, 5)}`, lat: ll.lat, lng: ll.lng });
+  }
+  map.on('contextmenu', (e) => {
+    if (drawer) return;
+    askPoint(e.latlng, 'Seçilen nokta');
+  });
+
   $('#konum').addEventListener('click', (e) => {
+    const db = Number(e.target.closest('[data-konum-db]')?.dataset.konumDb);
+    if (db) return void openDb(db);
+    const local = e.target.closest('[data-konum-yerel]')?.dataset.konumYerel;
+    if (local && zones.has(local)) return select(local, { focus: true });
     if (e.target.closest('.kapat')) {
       $('#konum').hidden = true;
       pin.remove();
@@ -1166,6 +1212,7 @@
     else if (key === 'f') fitAll();
     else if (key === 'i') fileInput.click();
     else if (key === 'e') openExport();
+    else if (key === 'n') askPoint(map.getCenter(), 'Haritanın ortası');
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
       e.preventDefault();
       askDelete(selectedId);

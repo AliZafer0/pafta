@@ -6,6 +6,8 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Eklendi
 
+- Nokta sorgusu `GET /api/v1/zones?point=boylam,enlem`: noktayı içeren bölgeler, uzamsal dizinle süzülüp `ST_Contains` ile denetlenir, en içteki önce. Kenarın üstündeki nokta `edge: true` ile işaretlenir. `Geo\Point` ayrıştırıcısı.
+- Arayüz: adres aramasında "hangi bölgede" sorusu artık sunucuya sorulur (harita yalnız görünenleri tuttuğu için istemci bilemiyordu). Haritada sağ tıklama ya da uzun basma ve <kbd>N</kbd> tuşu aynı soruyu sorar; sonuçtaki bölge adları bağlantıdır.
 - Görünen alana göre yükleme: `GET /api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=…` sınır kutusu görünen alanla kesişen bölgeleri geometrisiyle, uzamsal dizinle ve büyükten küçüğe döner (`truncated` ile). `GET /api/v1/zones?extent=1` bütün bölgelerin kutusunu verir. Arayüz açılışta bu kutuya yerleşir, sonra kaydırdıkça yalnız görünen alanı ister ve tümü gelmiş alanları yeniden istemez. 180. meridyeni aşan kutu iki kutuya bölünür.
 - İstemci önbelleği: haritadaki bölgeler 1200 ile sınırlı, görünmeyen ve en uzun süredir görülmeyenler kalkar; sunucudan gelen satırlar 5000'e kadar tarayıcıda kalır ve geri dönülünce istek atılmadan çizilir. İstenen kutular ızgaraya yuvarlanır, yarım kalan istek iptal edilir.
 - Bölge sürümü: `zone_revision` tablosu ve `zones` üzerinde ekleme, güncelleme ve silme tetikleyicileri. `bbox` yanıtında `revision`, ayrıca `GET /api/v1/zones?revision=1`. Arayüz başka bir sekmenin ya da kişinin yaptığı değişikliği sürümden anlar, önbelleği boşaltır, değişeni yeniden çizer ve silineni haritadan kaldırır. Sekmeye dönünce ve dakikada bir yalnız sürüme bakılır.

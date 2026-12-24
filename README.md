@@ -47,6 +47,7 @@ Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimi
 | --- | --- | --- |
 | `GET` | `/api/v1/zones?page=1&limit=10&q=ad` | Sayfalı liste (`items`, `page`, `per_page`, `total`, `last_page`) |
 | `GET` | `/api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=500` | Haritada görünen alan: sınır kutusu bu alanla kesişen bölgeler, geometrisiyle, büyükten küçüğe (`items`, `count`, `truncated`, `revision`); aşağıya bak |
+| `GET` | `/api/v1/zones?point=boylam,enlem&limit=50` | Noktayı içeren bölgeler, en içteki önce (`point`, `items`, `count`, `truncated`, `revision`); aşağıya bak |
 | `GET` | `/api/v1/zones?revision=1` | Yalnız bölgelerin sürümü (`revision`): her ekleme, güncelleme ve silmede bir artar |
 | `GET` | `/api/v1/zones?extent=1` | Bütün bölgelerin kapsadığı kutu ve sayı (`bbox`, `count`) |
 | `GET` | `/api/v1/zones?with=geometry` | Geometrisiyle en yeni 1000 bölge (eski biçim) |
@@ -99,6 +100,30 @@ Kaydırıp geri dönmek yeni istek atmaz, binlerce bölgede de harita ağırlaş
 - **Uzlaştırma:** Taze yanıtta değişmiş görünen bölge yeniden çizilir. Kutu tam geldiyse kutunun içinde olup yanıtta olmayan bölge başka yerde silinmiştir ve haritadan kalkar. İstek gittikten sonra yerelde kaydedilmiş bölgeler bu karşılaştırmanın dışında tutulur.
 - Sekmeye dönünce ve sekme açıkken dakikada bir `revision=1` ile yalnız sürüme bakılır.
 - Antetteki bölge sayısının üstüne gelince haritadaki ve önbellekteki bölge sayısı, istek sayısı ve önbellekten karşılanan gezinmeler görünür.
+
+### Nokta sorgusu: bu yer hangi bölgede?
+
+```bash
+curl 'https://pafta.execore.cloud/api/v1/zones?point=30.7008,36.8871'
+```
+
+```json
+{ "point": [30.7008, 36.8871], "count": 2, "truncated": false, "revision": 41,
+  "items": [
+    { "edge": false, "id": 12, "name": "Kaleiçi", "area_m2": 351204.8, "bbox": { "type": "Polygon", "…": "…" }, "style": { "…": "…" }, "created_at": "…", "updated_at": "…" },
+    { "edge": false, "id": 3, "name": "Muratpaşa", "area_m2": 91827340.1, "…": "…" }
+  ] }
+```
+
+- Önce sınır kutusu uzamsal dizinle süzülür (`MBRContains(bbox_geom, nokta)`), sonra yalnız kalan adaylarda gerçek geometri denetlenir (`ST_Contains(geometry_geom, nokta)`). On binlerce bölgede de birkaç satır okunur.
+- Sıra küçükten büyüğe: iç içe bölgelerde (mahalle, ilçe, il) en içteki başta gelir. `limit` öntanımlı 50, en çok 200.
+- Delikteki nokta delikli bölgede sayılmaz. Çok parçalı bölgede herhangi bir parçanın içindeki nokta sayılır; parçaların arası sayılmaz.
+- **Sınır:** MariaDB, kenarın tam üstündeki noktayı da içeride sayar (OGC tanımından farklı). Bu durumda öğe `edge: true` taşır (`ST_Touches`). Komşu iki parselin ortak kenarındaki nokta ikisinde de çıkar.
+- Varsayılan yanıtta geometri yoktur, yalnız haritayı yerleştirmeye yetecek `bbox` ve `style` vardır. Geometri için `with=geometry` ekle.
+- Hesap boylam-enlem düzlemindedir. Kenarları birkaç kilometreden kısa bölgelerde küresel hesaptan farkı ölçülemez; kıta ölçeğinde bir çokgenin uzun kenarlarında küçük sapma olabilir.
+- Geçersiz nokta `400 invalid_point` döner; sayılar `bbox`'taki gibi yalnız ondalık yazılır.
+
+Arayüzde adres arayınca, haritada bir noktaya sağ tıklayınca (dokunmatikte uzun basınca) ya da <kbd>N</kbd> ile haritanın ortasını sorunca bu uç çağrılır. Harita yalnız görünen bölgeleri tuttuğu için bu soru tarayıcıda değil sunucuda cevaplanır. Sonuçtaki adlar bağlantıdır; haritada olmayan bölge sunucudan getirilip seçilir. Hiçbir bölgede değilse haritadakiler arasında en yakın olanı ve uzaklığı yazılır.
 
 ### GeoJSON içe aktarma
 
@@ -196,7 +221,7 @@ pafta/
 │  ├─ Config.php      ortam değişkenleri ve .env
 │  ├─ Router.php      yönlendirici, 404/405, hata yakalama
 │  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı, kaynak denetimi
-│  ├─ Geo/            küresel alan ve çevre, çokgen geçerliliği (kesişme)
+│  ├─ Geo/            küresel alan ve çevre, çokgen geçerliliği (kesişme), kutu ve nokta ayrıştırma
 │  ├─ Zones/          doğrulama, GeoJSON/KML içe aktarma, dışa aktarma ve CSV alan raporu, kilitli kayıt
 │  └─ Controllers/    Home, Zone, Import, Place
 ├─ views/home.php     arayüz

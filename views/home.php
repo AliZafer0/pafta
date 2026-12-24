@@ -162,7 +162,7 @@ $asset = static function (string $path): string {
   <dialog id="yardim" aria-labelledby="yardim-baslik">
     <form method="dialog">
       <h2 id="yardim-baslik">Pafta</h2>
-      <p>Haritaya bölge çiz; alanı, çevresi ve merkezi hesaplanır, bölge kendiliğinden kaydedilir. Bir adres arayınca hangi bölgenin içinde kaldığını görürsün.</p>
+      <p>Haritaya bölge çiz; alanı, çevresi ve merkezi hesaplanır, bölge kendiliğinden kaydedilir. Bir adres arayınca ya da haritada bir noktaya sağ tıklayınca (dokunmatikte uzun bas) o noktanın hangi bölgelerin içinde kaldığını görürsün.</p>
       <table class="kisayol">
         <tbody>
           <tr><td><kbd>P</kbd></td><td>Çokgen çiz (bitirmek için ilk noktaya tıkla)</td></tr>
@@ -170,6 +170,7 @@ $asset = static function (string $path): string {
           <tr><td><kbd>F</kbd></td><td>Bütün bölgeleri göster</td></tr>
           <tr><td><kbd>I</kbd></td><td>GeoJSON ya da KML içe aktar (dosyayı sayfaya sürükleyip de bırakabilirsin)</td></tr>
           <tr><td><kbd>E</kbd></td><td>Dışa aktar: seçili bölge, haritada görünenler ya da hepsi (GeoJSON, KML, CSV alan raporu)</td></tr>
+          <tr><td><kbd>N</kbd></td><td>Haritanın ortasındaki nokta hangi bölgelerin içinde?</td></tr>
           <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
         </tbody>

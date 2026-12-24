@@ -6,6 +6,7 @@ namespace Pafta\Controllers;
 
 use Pafta\Database;
 use Pafta\Geo\BoundingBox;
+use Pafta\Geo\Point;
 use Pafta\Http\Json;
 use Pafta\Http\RateLimit;
 use Pafta\Http\SameOrigin;
@@ -25,6 +26,9 @@ final class ZoneController
     private const MAX_WITH_GEOMETRY = 1000;
     /** Görünen alan isteğinde öntanımlı en çok bölge. */
     private const BOX_LIMIT = 500;
+    /** Nokta sorgusunda öntanımlı ve en çok bölge. */
+    private const POINT_LIMIT = 50;
+    private const POINT_MAX = 200;
     /** Aynı IP'den dakikada en çok bu kadar yazma (ekleme, güncelleme, silme). */
     private const WRITES_PER_MINUTE = 60;
 
@@ -38,6 +42,7 @@ final class ZoneController
     /**
      * GET /api/v1/zones?page=1&limit=10&q=ad
      * GET /api/v1/zones?bbox=batı,güney,doğu,kuzey&limit=500  (haritada görünen alan, geometrisiyle)
+     * GET /api/v1/zones?point=boylam,enlem  (noktayı içeren bölgeler, en içteki önce)
      * GET /api/v1/zones?extent=1  (bütün bölgeleri kapsayan kutu ve sayı; ilk açılışta haritayı yerleştirmek için)
      * GET /api/v1/zones?revision=1  (yalnız sürüm: istemci önbelleği değişiklik var mı diye bakar)
      * GET /api/v1/zones?with=geometry  (eski biçim: en yeni 1000 kayıt, geometrisiyle)
@@ -46,6 +51,10 @@ final class ZoneController
     {
         if (isset($_GET['bbox'])) {
             $this->inBox();
+            return;
+        }
+        if (isset($_GET['point'])) {
+            $this->atPoint();
             return;
         }
         if (isset($_GET['extent'])) {
@@ -128,6 +137,45 @@ final class ZoneController
             'count' => count($rows),
             'truncated' => $truncated,
             'bbox' => $box->boxes,
+            'revision' => $revision,
+        ]);
+    }
+
+    /**
+     * Noktayı içeren bölgeler. Önce sınır kutusu uzamsal dizinle süzülür (MBRContains), sonra gerçek geometri
+     * denetlenir (ST_Contains): delikteki nokta dışarıda sayılır. MariaDB sınırın tam üstündeki noktayı da
+     * içerir (OGC tanımından farklı); bu durumda öğe `edge: true` taşır (ST_Touches). Komşu iki bölgenin ortak
+     * kenarındaki nokta ikisinde de çıkar. Küçükten büyüğe sıralanır: iç içe bölgelerde en içteki başta gelir.
+     *
+     * Hesap düzlemseldir (boylam-enlem düzleminde); kenarları birkaç kilometreden kısa bölgelerde fark ölçülemez.
+     */
+    private function atPoint(): void
+    {
+        $point = Point::parse($_GET['point']);
+        if ($point === null) {
+            Json::error(400, 'invalid_point', 'point: boylam,enlem (WGS 84, ondalık; örnek 32.8597,39.9334).');
+            return;
+        }
+        $limit = min(self::POINT_MAX, max(1, (int) ($_GET['limit'] ?? self::POINT_LIMIT)));
+        $withGeometry = ($_GET['with'] ?? '') === 'geometry';
+        $columns = $withGeometry ? self::FULL_COLUMNS : self::LIST_COLUMNS . ', bbox_json, style_json';
+        $this->pdo->beginTransaction();
+        $revision = $this->revision();
+        $stmt = $this->pdo->prepare(
+            "SELECT $columns, ST_Touches(geometry_geom, ST_GeomFromText(:p0, 4326)) AS edge FROM zones
+             WHERE MBRContains(bbox_geom, ST_GeomFromText(:p1, 4326)) AND ST_Contains(geometry_geom, ST_GeomFromText(:p2, 4326))
+             ORDER BY area_m2 ASC, id ASC LIMIT " . ($limit + 1)
+        );
+        $stmt->execute([':p0' => $point->wkt(), ':p1' => $point->wkt(), ':p2' => $point->wkt()]);
+        $rows = $stmt->fetchAll();
+        $this->pdo->commit();
+        $truncated = count($rows) > $limit;
+        $rows = array_slice($rows, 0, $limit);
+        Json::send([
+            'point' => $point->toArray(),
+            'items' => array_map(static fn (array $r): array => ['edge' => (bool) $r['edge']] + self::present(array_diff_key($r, ['edge' => 0])), $rows),
+            'count' => count($rows),
+            'truncated' => $truncated,
             'revision' => $revision,
         ]);
     }
