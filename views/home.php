@@ -40,6 +40,7 @@ $asset = static function (string $path): string {
     <symbol id="i-ruler" viewBox="0 0 24 24"><path d="m3.5 15.5 12-12 5 5-12 12z"/><path d="m7.5 11.5 2 2M10 9l1.5 1.5M12.5 6.5l2 2M5 14l1.5 1.5"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.8-6 7.5-6s6.7 2.2 7.5 6"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.8" r=".6"/></symbol>
   </svg>
 
@@ -59,6 +60,7 @@ $asset = static function (string $path): string {
       <button type="submit">Ara</button>
       <div class="sonuclar" id="arama-sonuc" hidden></div>
     </form>
+    <button type="button" class="hesap-dugme" id="hesap-ac" aria-haspopup="dialog" aria-controls="hesap"><svg class="ik" aria-hidden="true"><use href="#i-user"/></svg><span id="hesap-etiket">Giriş</span></button>
     <button type="button" class="dugme-ikon" id="yardim-ac" aria-label="Kısayollar ve yardım" title="Kısayollar ve yardım"><svg class="ik" aria-hidden="true"><use href="#i-help"/></svg></button>
   </header>
 <?php if ($demoNotice !== null): ?>
@@ -191,6 +193,43 @@ $asset = static function (string $path): string {
         <button value="sil" class="tehlike" autofocus>Sil</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="hesap" class="hesap" aria-labelledby="hesap-baslik">
+    <form id="hesap-form" novalidate>
+      <h2 id="hesap-baslik">Giriş yap</h2>
+      <div class="hesap-kip" role="group" aria-label="Ne yapmak istiyorsun?">
+        <button type="button" data-kip="giris" aria-pressed="true">Giriş yap</button>
+        <button type="button" data-kip="kayit" aria-pressed="false">Hesap aç</button>
+      </div>
+      <label class="alan">Kullanıcı adı
+        <input id="hesap-ad" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="hesap-ad-hata hesap-ad-not">
+      </label>
+      <p class="alan-not" id="hesap-ad-not" hidden>3–32 karakter: küçük harf, rakam ve . _ -</p>
+      <p class="alan-hata" id="hesap-ad-hata" hidden></p>
+      <label class="alan">Parola
+        <input id="hesap-parola" name="password" type="password" autocomplete="current-password" maxlength="1024" required aria-describedby="hesap-parola-hata hesap-parola-not">
+      </label>
+      <p class="alan-not" id="hesap-parola-not" hidden>En az 10 karakter. Birkaç sözcükten oluşan uzun bir cümle hem güçlü hem akılda kalır.</p>
+      <p class="alan-hata" id="hesap-parola-hata" hidden></p>
+      <label class="hesap-goster"><input type="checkbox" id="hesap-goster"> Parolayı göster</label>
+      <p class="aktar-hata" id="hesap-hata" role="alert" hidden></p>
+      <p class="not">Hesap şimdilik yalnız seni tanıtır; bölgeler herkese açık kalır. Oturum bu tarayıcıda 30 gün açık kalır.</p>
+      <div class="pencere-dugme">
+        <button type="button" value="iptal" data-kapat>Vazgeç</button>
+        <button type="submit" class="ana" id="hesap-gonder">Giriş yap</button>
+      </div>
+    </form>
+    <div id="hesap-icerde" hidden>
+      <h2>Hesap</h2>
+      <p><b id="hesap-kim"></b> olarak giriş yaptın.</p>
+      <p class="aktar-hata" id="hesap-cikis-hata" role="alert" hidden></p>
+      <div class="pencere-dugme hesap-cikis">
+        <button type="button" id="hesap-her-yerden" value="iptal">Bütün cihazlardan çık</button>
+        <button type="button" id="hesap-cikis" value="iptal">Çıkış yap</button>
+        <button type="button" class="ana" data-kapat>Kapat</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="yardim" aria-labelledby="yardim-baslik">

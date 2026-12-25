@@ -46,7 +46,8 @@
       return {};
     });
     if (!res.ok) {
-      const why = data.details ? data.details.join('; ') : data.message || data.error || `HTTP ${res.status}`;
+      const details = Array.isArray(data.details) ? data.details : data.details && typeof data.details === 'object' ? Object.values(data.details) : null;
+      const why = details?.length ? details.join('; ') : data.message || data.error || `HTTP ${res.status}`;
       throw Object.assign(new Error(why), { status: res.status, data });
     }
     return data;
@@ -1928,6 +1929,127 @@
     buttons.ileri.addEventListener('click', () => step(false));
     render();
     return { record, undo: () => step(true), redo: () => step(false), get sizes() { return [undo.length, redo.length]; } };
+  })();
+
+  // ---------- Hesap ----------
+  // Giriş, kayıt, çıkış. Oturum HttpOnly çerezde; sayfa yalnız kimin girdiğini bilir.
+  const hesap = (() => {
+    const pencere = $('#hesap');
+    const form = $('#hesap-form');
+    const ad = $('#hesap-ad');
+    const parola = $('#hesap-parola');
+    const gonder = $('#hesap-gonder');
+    const genelHata = $('#hesap-hata');
+    let kip = 'giris';
+    let kullanici = null;
+
+    function goster() {
+      const etiket = $('#hesap-etiket');
+      const dugme = $('#hesap-ac');
+      etiket.textContent = kullanici ? kullanici.username : 'Giriş';
+      dugme.toggleAttribute('data-icerde', !!kullanici);
+      dugme.setAttribute('aria-label', kullanici ? `Hesap: ${kullanici.username}` : 'Giriş yap ya da hesap aç');
+      dugme.title = kullanici ? 'Hesap' : 'Giriş yap ya da hesap aç';
+    }
+
+    function hata(alan, metin) {
+      const el = $(`#hesap-${alan}-hata`);
+      const girdi = alan === 'ad' ? ad : parola;
+      el.textContent = metin || '';
+      el.hidden = !metin;
+      if (metin) girdi.setAttribute('aria-invalid', 'true');
+      else girdi.removeAttribute('aria-invalid');
+    }
+    function temizle() {
+      hata('ad', '');
+      hata('parola', '');
+      genelHata.hidden = true;
+    }
+
+    function kipSec(yeni) {
+      kip = yeni;
+      for (const b of pencere.querySelectorAll('[data-kip]')) b.setAttribute('aria-pressed', String(b.dataset.kip === kip));
+      const kayit = kip === 'kayit';
+      $('#hesap-baslik').textContent = kayit ? 'Hesap aç' : 'Giriş yap';
+      gonder.textContent = kayit ? 'Hesap aç' : 'Giriş yap';
+      parola.autocomplete = kayit ? 'new-password' : 'current-password';
+      $('#hesap-ad-not').hidden = !kayit;
+      $('#hesap-parola-not').hidden = !kayit;
+      temizle();
+    }
+
+    function ac() {
+      const icerde = !!kullanici;
+      form.hidden = icerde;
+      $('#hesap-icerde').hidden = !icerde;
+      $('#hesap-cikis-hata').hidden = true;
+      if (icerde) $('#hesap-kim').textContent = kullanici.username;
+      else {
+        parola.value = '';
+        $('#hesap-goster').checked = false;
+        parola.type = 'password';
+        kipSec(kip);
+      }
+      pencere.showModal();
+      (icerde ? pencere.querySelector('#hesap-icerde .ana') : ad).focus();
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      temizle();
+      if (!ad.value.trim()) return hata('ad', 'Kullanıcı adını yaz.'), ad.focus();
+      if (!parola.value) return hata('parola', 'Parolayı yaz.'), parola.focus();
+      gonder.disabled = true;
+      try {
+        const yol = kip === 'kayit' ? '/api/v1/auth/register' : '/api/v1/auth/login';
+        const data = await api(yol, { method: 'POST', body: JSON.stringify({ username: ad.value, password: parola.value }) });
+        kullanici = data.user;
+        parola.value = '';
+        goster();
+        pencere.close();
+        toast(kip === 'kayit' ? `Hesabın açıldı. Hoş geldin, ${kullanici.username}.` : `Giriş yaptın: ${kullanici.username}`);
+      } catch (err) {
+        const d = err.data?.details;
+        if (d && !Array.isArray(d) && (d.username || d.password)) {
+          hata('ad', d.username);
+          hata('parola', d.password);
+          (d.username ? ad : parola).focus();
+        } else {
+          genelHata.textContent = err.status ? err.message : 'Sunucuya ulaşılamadı; bağlantını denetle.';
+          genelHata.hidden = false;
+          if (err.status === 401) parola.select();
+        }
+      } finally {
+        gonder.disabled = false;
+      }
+    });
+
+    async function cik(herYerden) {
+      try {
+        const data = await api('/api/v1/auth/logout', { method: 'POST', body: JSON.stringify({ everywhere: herYerden }) });
+        kullanici = null;
+        goster();
+        pencere.close();
+        toast(herYerden ? `Bütün cihazlardan çıkıldı (${data.closed_sessions} oturum).` : 'Çıkış yapıldı.');
+      } catch (err) {
+        const el = $('#hesap-cikis-hata');
+        el.textContent = err.status ? err.message : 'Sunucuya ulaşılamadı; bağlantını denetle.';
+        el.hidden = false;
+      }
+    }
+
+    $('#hesap-ac').addEventListener('click', ac);
+    for (const b of pencere.querySelectorAll('[data-kip]')) b.addEventListener('click', () => { kipSec(b.dataset.kip); ad.focus(); });
+    for (const b of pencere.querySelectorAll('[data-kapat]')) b.addEventListener('click', () => pencere.close());
+    $('#hesap-goster').addEventListener('change', (e) => (parola.type = e.target.checked ? 'text' : 'password'));
+    $('#hesap-cikis').addEventListener('click', () => cik(false));
+    $('#hesap-her-yerden').addEventListener('click', () => cik(true));
+    ad.addEventListener('input', () => hata('ad', ''));
+    parola.addEventListener('input', () => hata('parola', ''));
+    pencere.addEventListener('close', () => (parola.value = ''));
+
+    api('/api/v1/auth/me').then((d) => { kullanici = d.user; goster(); }).catch(() => {});
+    return { get kullanici() { return kullanici; } };
   })();
 
   // ---------- Yardım ve klavye ----------

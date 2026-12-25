@@ -42,6 +42,33 @@ CREATE TABLE IF NOT EXISTS `zone_revision` (
 ) ENGINE=InnoDB;
 INSERT IGNORE INTO `zone_revision` (`id`, `rev`) VALUES (1, 0);
 
+-- Hesaplar. Kullanıcı adı küçük harfe çevrilmiş ASCII'dir (uygulama denetler); parola Argon2id özeti.
+CREATE TABLE IF NOT EXISTS `users` (
+  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `username`      VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `password_hash` VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `failed_logins` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `locked_until`  TIMESTAMP NULL DEFAULT NULL,
+  `last_login_at` TIMESTAMP NULL DEFAULT NULL,
+  `created_at`    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_users_username` (`username`),
+  CONSTRAINT `chk_users_username` CHECK (`username` REGEXP '^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$')
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Oturumlar: çerezdeki belirtecin SHA-256 özeti. Kullanıcı silinince oturumları da gider.
+CREATE TABLE IF NOT EXISTS `sessions` (
+  `token_hash`   BINARY(32) NOT NULL,
+  `user_id`      BIGINT UNSIGNED NOT NULL,
+  `created_at`   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_seen_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `expires_at`   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`token_hash`),
+  KEY `idx_sessions_user` (`user_id`, `last_seen_at`),
+  KEY `idx_sessions_expires` (`expires_at`),
+  CONSTRAINT `fk_sessions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- geometry_json → geometry_geom, sınır kutusu ve merkez
 DROP TRIGGER IF EXISTS `trg_zones_bi`;
 DROP TRIGGER IF EXISTS `trg_zones_bu`;

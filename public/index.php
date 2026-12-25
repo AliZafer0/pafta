@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Pafta\Config;
+use Pafta\Controllers\AuthController;
 use Pafta\Controllers\ExportController;
 use Pafta\Controllers\HomeController;
 use Pafta\Controllers\ImportController;
@@ -36,5 +37,10 @@ $router->delete('/api/v1/zones/{id}', [ZoneController::class, 'destroy']);
 $router->delete('/api/v1/zones', [ZoneController::class, 'destroyMany']);
 
 $router->get('/api/v1/places', [PlaceController::class, 'search']);
+
+$router->get('/api/v1/auth/me', [AuthController::class, 'me']);
+$router->post('/api/v1/auth/register', [AuthController::class, 'register']);
+$router->post('/api/v1/auth/login', [AuthController::class, 'login']);
+$router->post('/api/v1/auth/logout', [AuthController::class, 'logout']);
 
 $router->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');

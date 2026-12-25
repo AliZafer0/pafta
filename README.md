@@ -198,6 +198,23 @@ Bir bölgenin çevresinde belli bir mesafedeki alan (ör. bir dere yatağının 
 - **Örtüşme:** Halka olmayan tampon kaynağıyla örtüşür; bu bilinçli bir örtüşme sayılır ve sorulmaz. Başka bölgelerle örtüşürse her zamanki uyarı çıkar.
 - **Kaynak bilgisi:** `meta.buffer` alanında durur: bölge tamponu için `{"source": "zone", "distance_m": -200, "ring": true, "of": 12, "of_name": "Parsel"}`, koridor için `{"source": "line", "distance_m": 10, "line": [[boylam, enlem], …]}` (`distance_m` koridorun yarı genişliğidir). Sunucu bu alanın biçimini denetler (kaynak türü, mesafe sınırı, 2–300 noktalık çizgi, bilinmeyen alan yok), ama geometriyle karşılaştırmaz: bilgi içindir. Panelde "Kaynak" satırı olarak görünür.
 
+### Hesaplar
+
+Üst çubuktaki **Giriş** düğmesi giriş ve kayıt penceresini açar. Hesap şimdilik yalnız kimliği tanıtır; bölgeler herkese açık kalır (sahiplik sonraki adım).
+
+| Yöntem | Yol | Açıklama |
+| --- | --- | --- |
+| `GET` | `/api/v1/auth/me` | Oturumdaki kullanıcı (`{"user": {...}}`), oturum yoksa `{"user": null}` |
+| `POST` | `/api/v1/auth/register` | `{"username", "password"}` → `201`, oturum da açılır. Ad alınmışsa `409 username_taken` |
+| `POST` | `/api/v1/auth/login` | `{"username", "password"}` → `200`; yanlışsa `401 invalid_credentials`, kilitliyse `429 account_locked` |
+| `POST` | `/api/v1/auth/logout` | Bu oturumu kapatır; `{"everywhere": true}` bütün cihazlardakini (`closed_sessions`) |
+
+- **Kullanıcı adı:** 3–32 karakter, yalnız İngilizce küçük harf, rakam ve tek tek `.` `_` `-`, harf ya da rakamla başlayıp biter. Büyük harf küçültülür (`Ali` ile `ali` aynı hesap). ASCII'ye sınırlı, böylece benzer görünen harflerle (Kiril `а`) başkasının adı taklit edilemez. `admin`, `pafta` gibi adlar ayrılmış. Veritabanında da `CHECK` ile denetlenir.
+- **Parola:** en az 10 karakter (bayt değil), en çok 1024 bayt. Çok yaygın parolalar, 4'ten az farklı karakterli olanlar ve kullanıcı adını içerenler reddedilir. Argon2id ile özetlenir (19 MiB, 2 tur: OWASP'ın en düşük önerisi; herkese açık kayıtta sunucuyu yormaz). Öntanımlı ayarlar değişirse eski özet ilk başarılı girişte yenilenir.
+- **Oturum:** 32 rastgele baytlık belirteç `pafta_oturum` çerezinde durur. Çerez `HttpOnly` ve `SameSite=Lax`; HTTPS'te (Cloudflare gibi vekil arkasında da) `Secure`. Veritabanında belirtecin yalnız SHA-256 özeti tutulur, tablo sızsa bile oturum çalınamaz. Kullanılmayan oturum 30 günde biter, kullanıldıkça uzar ama açılışından 90 gün sonra mutlaka biter. Uzatma saatte en çok bir kez yazılır. Bir kullanıcının en çok 20 oturumu açık kalır, fazlası en eskiden kapanır. Girişte elde bir çerez varsa o oturum kapatılır (oturum sabitleme olmasın).
+- **Tahmin denemeleri:** giriş IP başına dakikada 10, kayıt saatte 5 (geçersiz istekler sayılmaz). Bir hesaba art arda 10 yanlış parola o hesabı 15 dakika kilitler. Var olmayan adla girişte de sahte bir parola doğrulaması yapılır ve yanıt aynıdır: yanıt süresinden ya da iletiden adın kayıtlı olup olmadığı anlaşılmaz (kayıt ucu adın alınmış olduğunu doğal olarak söyler).
+- **Ayarlar:** `REGISTRATION_OPEN=false` yeni kaydı kapatır. `MAX_USERS` hesap sayısını sınırlar (0 = sınırsız). `COOKIE_SECURE=1/0` Secure bayrağını zorlar (öntanımlı `auto`).
+
 ### Geri al / yinele
 
 Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").
@@ -295,6 +312,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 - **Bölge sınırı:** `MAX_ZONES` denetimi ve ekleme adlandırılmış bir veritabanı kilidi altında yapılır. Aynı anda gelen istekler sınırı aşamaz. Toplu eklemeler tek işlemde yazılır: ya hepsi yazılır ya hiçbiri.
 - **Sorgular:** hepsi parametreli. Beklenmeyen hatalar günlüğe yazılır, ayrıntısı yalnız `APP_DEBUG` açıkken istemciye gider.
 - **Arayüz:** dışarıdan gelen her metni kaçışlayarak basar.
+- **Hesaplar:** yukarıdaki [Hesaplar](#hesaplar) bölümüne bak: Argon2id, yalnız özeti saklanan oturum belirteci, HttpOnly/SameSite çerez, hesap kilidi ve hız sınırı.
 
 ## Yapı
 

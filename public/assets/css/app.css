@@ -422,6 +422,24 @@ dialog p { margin: 0 0 10px; }
 kbd { font: 600 12px var(--dar); padding: 2px 6px; border: 1px solid var(--cizgi-koyu); border-bottom-width: 2px; border-radius: 3px; background: #fff; }
 .not { font-size: 13px; color: var(--soluk); }
 
+/* ---------- Hesap ---------- */
+.hesap-dugme { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--soluk); font: 500 14px var(--dar); cursor: pointer; max-width: 180px; }
+.hesap-dugme span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hesap-dugme:hover, .hesap-dugme[data-icerde] { border-color: var(--cizgi); color: var(--murekkep); }
+.hesap-dugme .ik { flex: none; }
+.hesap-kip { display: grid; grid-template-columns: 1fr 1fr; margin: 4px 0 14px; border: 1px solid var(--cizgi-koyu); border-radius: 4px; overflow: hidden; }
+.hesap-kip button { height: 36px; border: 0; background: #fff; color: var(--murekkep); font: 600 14px var(--dar); cursor: pointer; }
+.hesap-kip button[aria-pressed='true'] { background: var(--murekkep); color: #fff; }
+.alan { display: grid; gap: 4px; margin-top: 8px; font: 600 13px var(--dar); color: var(--soluk); }
+.alan input { height: 38px; padding: 0 10px; border: 1px solid var(--cizgi-koyu); border-radius: 3px; background: #fff; color: var(--murekkep); font: 400 15px var(--govde, inherit); }
+.alan input[aria-invalid='true'] { border-color: var(--tehlike); }
+.alan-not, .alan-hata { margin: 4px 0 0 !important; font-size: 12.5px; }
+.alan-not { color: var(--soluk); }
+.alan-hata { color: var(--tehlike); }
+.hesap-goster { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 4px; font-size: 13px; color: var(--soluk); cursor: pointer; }
+.hesap-cikis { flex-wrap: wrap; }
+@media (forced-colors: active) { .hesap-kip button[aria-pressed='true'] { outline: 2px solid Highlight; } }
+
 /* ---------- İçe aktarma ---------- */
 .birak { position: fixed; inset: 0; z-index: 2500; display: grid; place-items: center; padding: 24px; background: rgba(238, 240, 234, 0.82); pointer-events: none; }
 .birak[hidden] { display: none; }
