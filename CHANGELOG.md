@@ -6,6 +6,8 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Eklendi
 
+- İçe/dışa aktarma özellik testi (`tests/GidisDonusOzellikTest.php`): tohumlu 150 rastgele bölge GeoJSON ve KML ile gidip gelir; GeoJSON kayıpsız, KML yalnız biçimin gerektirdiği yerde yuvarlar, ikinci tur sabit kalır, iki biçim aynı sonuca varır.
+- Mekânsal sorguların karşılaştırmalı testi (`tests/Integration/MekanKarsilastirmaTest.php`): nokta, görünüm kutusu ve kesişim uçlarının yanıtları ışın atma ve dışbükey kırpmayla yazılmış bağımsız bir başvuru hesabıyla karşılaştırılır (delikler, çok parçalı bölgeler, sıralama, `inside`/`covers`, ortak alan payı). Uçtan uca test düzeneği `ApiSunucusu` trait'ine taşındı; her test sınıfı kendi bölge sınırıyla sunucu açar.
 - Tampon bölge: seçili bölgenin dışa ya da içe, istenirse yalnız halka olarak tamponu (<kbd>B</kbd>, en çok 100 km). Kesik çizgili canlı önizleme ve alan; sonuç yeni bölge olarak kaydedilir, kaynakla örtüşmesi onaylı sayılır. Koridor aracı (<kbd>K</kbd>): çizilen çizgi boyunca verilen genişlikte bölge; genişlik panelden değişir, köşe tutamacı çıkmaz. Hesap Turf `buffer`/`difference` ile; çok köşeli sonuç sadeleştirilir. Kaynak bilgisi `meta.buffer` olarak saklanır ve sunucuda biçimi denetlenir (`ZoneInput::bufferError`).
 - Daire çizimi (<kbd>C</kbd>): merkeze bas ve sürükle. Daire 96 köşeli jeodezik çokgen olarak saklanır, merkez ve yarıçap `meta.shape`'te durur. Seçili dairede merkez ve yarıçap tutamaçları, panelde metreyle yarıçap alanı ve **Çokgene çevir** (32 köşe). Sunucu `meta.shape`'i geometriyle karşılaştırır, uymazsa `422` döner. GeoJSON/KML ile gidip gelir; içe aktarılan dosyadaki uymayan `shape` özelliği atılır ve uyarı verilir. Leaflet.draw imleç ipuçları Türkçe.
 - Mesafe ölçme aracı (cetvel, <kbd>M</kbd>): tıklanan noktalar arasında küresel uzaklık, parça etiketleri, toplam, son parçanın yönü, kuş uçuşu uzaklık; çift tık/<kbd>Enter</kbd> bitirir, <kbd>Backspace</kbd> son noktayı siler, **GeoJSON kopyala**.
@@ -39,6 +41,7 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Düzeltildi
 
+- Stilsiz bölge GeoJSON gidiş-dönüşünden varsayılan stille dönüyordu: dışa aktarma artık `"style": null` yazar, içe aktarma bunu görünce simplestyle alanlarını bölgenin stili saymaz.
 - Geri alınan ya da yeniden çizilen bölgede köşe tutamaçları eski köşelerde çıkıyordu: Leaflet.draw'ın düzenleyicisi eski nokta dizisini tutuyordu. Artık yeni geometri düzenleyiciye bildiriliyor.
 - Harita kıpırdayınca iptal edilen bölge isteği, gövdesi okunurken kesilirse başarılı sayılıyor ve "Bölgeler yüklenemedi: data.items is not iterable" uyarısı çıkıyordu.
 - Köşe sürüklenip bırakılınca haritaya giden tık bölge seçimini düşürüyor, köşe düzenlemesi kapanıyordu.

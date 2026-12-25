@@ -41,9 +41,9 @@ final class Export
             if (!empty($z['tags'])) {
                 $props['tags'] = $z['tags'];
             }
-            if ($style !== []) {
-                $props['style'] = $style;
-            }
+            // Stilsiz bölgede de "style" yazılır (null): simplestyle alanları başka araçlar için varsayılan renkleri
+            // taşır, Pafta geri okurken bunları bölgenin kendi stili sanmasın.
+            $props['style'] = $style !== [] ? $style : null;
             $props += [
                 'fill' => $s['fill'],
                 'fill-opacity' => $s['fillOpacity'],

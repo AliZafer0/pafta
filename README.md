@@ -270,7 +270,8 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
   - Toplam alan `X-Pafta-Total-Area-M2` başlığında gelir; dosyaya toplam satırı yazılmaz, tablo makine için de okunur kalır.
   - `=`, `+`, `-`, `@`, sekme ya da satır başıyla başlayan ad ve etiketlerin önüne `'` konur. Böylece elektronik tablo onları formül olarak çalıştırmaz (CSV enjeksiyonu).
   - Geometri yazılmaz; CSV Pafta'ya geri aktarılamaz.
-- Gidiş-dönüş testleri (`tests/ExportTest.php`), dışa aktarılan dosyanın içe aktarıldığında aynı adı, etiketleri, stili ve geometriyi verdiğini denetler.
+- Stilsiz bölgede GeoJSON'a `"style": null` yazılır: simplestyle alanları başka araçlar için varsayılan renkleri taşır, Pafta geri okurken bunları bölgenin stili saymaz. KML'de "stilsiz" diye bir şey yoktur; KML'den dönen stilsiz bölge varsayılan renkleri açıkça taşır.
+- Gidiş-dönüş testleri (`tests/ExportTest.php`), dışa aktarılan dosyanın içe aktarıldığında aynı adı, etiketleri, stili ve geometriyi verdiğini denetler. Özellik testi (`tests/GidisDonusOzellikTest.php`) bunu tohumlu rastgele 150 bölgeyle yapar: dışbükey, delikli ve çok parçalı şekiller, 0 boylamı ve 180. meridyen yakınları, Türkçe, emoji ve XML özel karakterli adlar. GeoJSON'da geometri bit bit aynı döner. KML koordinatı 7 ondalığa (≈1 cm), saydamlığı 1/255'e yuvarlar, meta değerlerini metne çevirir; gerisi aynıdır. İkinci turda iki biçim de belgeyi değiştirmez.
 
 ```json
 {
@@ -332,6 +333,9 @@ composer test                        # PHPUnit
 # Veritabanlı uçtan uca testler (boş, şeması yüklenmiş bir veritabanı ister; zones tablosunu boşaltır)
 PAFTA_TEST_DSN="mysql:host=127.0.0.1;dbname=pafta_test;charset=utf8mb4" PAFTA_TEST_USER=root PAFTA_TEST_PASS=... composer test
 ```
+
+Veritabanlı testlerden `tests/Integration/MekanKarsilastirmaTest.php`, nokta, görünüm kutusu ve kesişim sorgularının yanıtlarını PHP'de bağımsız yazılmış bir başvuru hesabıyla karşılaştırır. Girdi tohumlu rastgele 30 bölge (dışbükey, delikli, çok parçalı, birbiriyle örtüşen), 280 nokta, 60 kutu ve 40 sorgu çokgenidir. Başvuru hesabı içerme için ışın atma, ortak alan için Sutherland–Hodgman kırpması kullanır. Ortak alan payları küresel alanla düzlemsel hesap arasında binde birkaç farkla örtüşür.
+
 
 Üretimde web kökü **`public/`** olmalı; `src/`, `views/`, `vendor/` ve `.env` dışarıdan erişilemez kalır. Apache için:
 

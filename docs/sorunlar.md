@@ -24,5 +24,5 @@ v0.1.0 kod incelemesinde bulunanlar (7 Aralık 2026). Her madde düzeltildiğind
 
 ## Test eksikleri
 
-- [ ] `ZoneController` ve `PlaceController` için test yok. İçe aktarma ucu için veritabanlı uçtan uca testler eklendi (`tests/Integration`), aynı düzen bu denetleyicilere de uygulanmalı.
+- [ ] `PlaceController` için test yok. `ZoneController`'ın okuma uçları (görünüm, nokta, kesişim) veritabanlı testlerde ve rastgele girdiyle başvuru hesabına karşı sınanıyor (`tests/Integration`).
 - [ ] Tetikleyicilerin ürettiği `bbox` ve `centroid` değerleri CI'da yalnız sayıyla denetleniyor; değerin kendisi de karşılaştırılmalı.

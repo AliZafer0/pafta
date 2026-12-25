@@ -17,7 +17,7 @@ use Pafta\Geo\Validity;
  * Özelliklerin eşlenmesi:
  * - ad: `name`, `Name`, `NAME`, `ad`, `title` (ilk dolu olan)
  * - etiketler: `tags` (dizi ya da virgüllü metin)
- * - stil: Pafta'nın kendi `style` nesnesi ya da simplestyle alanları (`fill`, `stroke`, `stroke-width`,
+ * - stil: Pafta'nın kendi `style` nesnesi (`null` ise stil yok) ya da simplestyle alanları (`fill`, `stroke`, `stroke-width`,
  *   `fill-opacity`, `stroke-opacity`). Geçersiz stil uyarıyla atlanır, nesne yine alınır.
  * - kalan özellikler ve nesnenin `id`'si `meta` alanına (en çok 8 KB; aşarsa uyarıyla atlanır).
  */
@@ -248,6 +248,9 @@ final class GeoJsonImport
     {
         if (isset($props['style'])) {
             return is_array($props['style']) ? $props['style'] : ['geçersiz' => true];
+        }
+        if (array_key_exists('style', $props)) {
+            return null; // Pafta'nın dışa aktarması: bölgenin stili yok, simplestyle alanları yalnız öteki araçlar için
         }
         $map = ['fill' => 'fill', 'stroke' => 'stroke', 'stroke-width' => 'weight', 'fill-opacity' => 'fillOpacity', 'stroke-opacity' => 'opacity'];
         $out = [];
