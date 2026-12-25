@@ -76,6 +76,17 @@ ALTER TABLE `zones` ADD COLUMN IF NOT EXISTS `is_public` TINYINT(1) NOT NULL DEF
 ALTER TABLE `zones` ADD INDEX IF NOT EXISTS `idx_zones_owner` (`owner_id`, `is_public`);
 ALTER TABLE `zones` ADD CONSTRAINT `fk_zones_owner` FOREIGN KEY IF NOT EXISTS (`owner_id`) REFERENCES `users` (`id`) ON DELETE CASCADE;
 
+-- Salt okunur paylaşım: bölge başına bir nonce. Bağlantılar bu nonce'la imzalanır (src/Share/ShareToken.php);
+-- satır silinince ya da nonce değişince o bölgenin bütün paylaşım bağlantıları geçersiz olur.
+-- Ayrı tabloda durur: zones'ta bir sütun olsaydı her paylaşım bölgenin sürümünü ve updated_at'ini değiştirirdi.
+CREATE TABLE IF NOT EXISTS `zone_shares` (
+  `zone_id`    BIGINT UNSIGNED NOT NULL,
+  `nonce`      BINARY(8) NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`zone_id`),
+  CONSTRAINT `fk_zone_shares_zone` FOREIGN KEY (`zone_id`) REFERENCES `zones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- geometry_json → geometry_geom, sınır kutusu ve merkez
 DROP TRIGGER IF EXISTS `trg_zones_bi`;
 DROP TRIGGER IF EXISTS `trg_zones_bu`;

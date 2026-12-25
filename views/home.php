@@ -120,6 +120,26 @@ $asset = static function (string $path): string {
           <div class="sahiplik" id="sahiplik">
             <p id="sahiplik-metin"></p>
             <button type="button" class="kucuk" id="gorunurluk" hidden></button>
+            <button type="button" class="kucuk" id="paylas" hidden aria-expanded="false" aria-controls="paylas-panel" title="Giriş yapmadan görülebilen salt okunur bağlantı">Paylaş</button>
+          </div>
+          <div class="paylas-panel" id="paylas-panel" hidden>
+            <div class="paylas-satir">
+              <label for="paylas-sure">Geçerlilik</label>
+              <select id="paylas-sure">
+                <option value="1">1 gün</option>
+                <option value="7">7 gün</option>
+                <option value="30" selected>30 gün</option>
+                <option value="90">90 gün</option>
+                <option value="365">1 yıl</option>
+              </select>
+              <button type="button" class="kucuk" id="paylas-uret">Bağlantı üret</button>
+            </div>
+            <div class="paylas-satir" id="paylas-sonuc" hidden>
+              <input id="paylas-adres" type="text" readonly aria-label="Paylaşım bağlantısı" spellcheck="false">
+              <button type="button" class="kucuk" id="paylas-kopyala">Kopyala</button>
+            </div>
+            <p class="paylas-not" id="paylas-durum"></p>
+            <button type="button" class="kucuk tehlike" id="paylas-iptal" hidden>Bütün bağlantıları iptal et</button>
           </div>
           <div class="cakisma kesisim-sonuc" id="cakisma" role="alert" hidden></div>
           <dl class="olcu">

@@ -1,0 +1,39 @@
+:root {
+  --kagit: #eef0ea; --kagit-acik: #f7f8f4; --murekkep: #1f2a2e; --soluk: #5d6a68; --cizgi: #c9cec2;
+  --parsel: #1d4e89; --tehlike: #a3262a;
+  --yazi: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --dar: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { display: grid; grid-template-rows: auto 1fr; height: 100dvh; background: var(--kagit); color: var(--murekkep); font: 15px/1.45 var(--yazi); }
+.ust { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--cizgi); background: var(--kagit-acik); }
+.marka { font: 600 20px/1 var(--dar); letter-spacing: 0.06em; text-transform: uppercase; color: var(--murekkep); text-decoration: none; }
+.rozet { padding: 2px 8px; border: 1px solid var(--cizgi); border-radius: 999px; font-size: 12px; color: var(--soluk); }
+.sahne { position: relative; min-height: 0; }
+.harita { position: absolute; inset: 0; }
+.kart {
+  position: absolute; z-index: 500; top: 12px; right: 12px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto;
+  padding: 14px 16px; border: 1px solid var(--cizgi); border-radius: 6px; background: rgba(247, 248, 244, 0.96); box-shadow: 0 6px 24px rgba(31, 42, 46, 0.16);
+}
+.kart h1 { margin: 0 0 2px; font: 600 24px/1.15 var(--dar); overflow-wrap: anywhere; }
+.kart .alt { margin: 0 0 10px; color: var(--soluk); font-size: 13px; }
+.kart dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0 0 12px; }
+.kart dt { font: 600 11px/1.2 var(--dar); letter-spacing: 0.08em; text-transform: uppercase; color: var(--soluk); }
+.kart dd { margin: 2px 0 0; font: 600 18px/1.2 var(--dar); font-variant-numeric: tabular-nums; }
+.kart dd.kucuk { font-size: 14px; }
+.kart .etiketler { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; padding: 0; list-style: none; }
+.kart .etiketler li { padding: 1px 8px; border-radius: 999px; background: #e1e5dc; font-size: 12px; }
+.kart .dugmeler { display: flex; flex-wrap: wrap; gap: 8px; }
+.kart a.dugme, .kart button {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--cizgi); border-radius: 4px;
+  background: #fff; color: var(--murekkep); font: inherit; text-decoration: none; cursor: pointer;
+}
+.kart a.dugme.ana { background: var(--parsel); border-color: var(--parsel); color: #fff; }
+.kart .hata { color: var(--tehlike); }
+.kart .not { margin: 10px 0 0; color: var(--soluk); font-size: 12px; }
+:focus-visible { outline: 2px solid var(--parsel); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .kart { top: auto; bottom: 10px; right: 10px; left: 10px; width: auto; max-height: 48%; }
+}

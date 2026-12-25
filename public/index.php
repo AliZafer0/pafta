@@ -8,6 +8,7 @@ use Pafta\Controllers\ExportController;
 use Pafta\Controllers\HomeController;
 use Pafta\Controllers\ImportController;
 use Pafta\Controllers\PlaceController;
+use Pafta\Controllers\ShareController;
 use Pafta\Controllers\ZoneController;
 use Pafta\Router;
 
@@ -35,6 +36,11 @@ $router->post('/api/v1/zones/intersections', [ZoneController::class, 'intersecti
 $router->put('/api/v1/zones/{id}', [ZoneController::class, 'update']);
 $router->delete('/api/v1/zones/{id}', [ZoneController::class, 'destroy']);
 $router->delete('/api/v1/zones', [ZoneController::class, 'destroyMany']);
+$router->get('/api/v1/zones/{id}/share', [ShareController::class, 'status']);
+$router->post('/api/v1/zones/{id}/share', [ShareController::class, 'create']);
+$router->delete('/api/v1/zones/{id}/share', [ShareController::class, 'revoke']);
+$router->get('/api/v1/shared/{token}', [ShareController::class, 'show']);
+$router->get('/s/{token}', [ShareController::class, 'page']);
 
 $router->get('/api/v1/places', [PlaceController::class, 'search']);
 

@@ -233,6 +233,26 @@ Bir bölgenin çevresinde belli bir mesafedeki alan (ör. bir dere yatağının 
 - **Hesap silinince** bölgeleri de silinir (`ON DELETE CASCADE`).
 - **Arayüz:** seçili bölgenin panelinde sahiplik satırı; başkasının açık bölgesinde ad, stil ve köşeler kilitlenir. Giriş ve çıkıştan sonra harita yeniden yüklenir.
 
+### Salt okunur paylaşım bağlantısı
+
+Kendi bölgeni, özel olsa bile, hesabı olmayan birine bir bağlantıyla gösterebilirsin. Panelde **Paylaş** → süre seç (1, 7, 30, 90 gün ya da 1 yıl) → **Bağlantı üret** → **Kopyala**. Bağlantıyı açan kişi `/s/…` sayfasında yalnız o bölgeyi görür: harita, ad, alan, çevre, etiketler, bitiş tarihi ve **GeoJSON indir**. Değiştiremez, başka bölge göremez.
+
+| Uç | Ne yapar |
+|---|---|
+| `POST /api/v1/zones/{id}/share` `{"days": 30}` | bağlantı üretir → `201 {"token", "url", "expires_at", "days"}` |
+| `GET /api/v1/zones/{id}/share` | `{"active": true/false, "created_at"}` |
+| `DELETE /api/v1/zones/{id}/share` | bölgenin **bütün** bağlantılarını iptal eder |
+| `GET /api/v1/shared/{token}` | bölge (sahiplik alanları olmadan; `shared_by`, `shared.expires_at`) |
+| `GET /s/{token}` | paylaşım sayfası |
+
+- **Yalnız sahip:** girişsiz `401`, görülmeyen bölge `404`, ortak ya da başkasının açık bölgesi `403`. Yazma uçları başka siteden gelen isteği `403` ile reddeder.
+- **Belirteç:** `bölge · nonce · bitiş` yükü ve HMAC-SHA256 imzası (16 bayt), base64url; veritabanında belirteç saklanmaz. Sunucu imzayı sabit sürede karşılaştırır, yalnız tek (kanonik) yazımı kabul eder, süreyi ve bölgenin güncel nonce'unu denetler.
+- **İptal:** her bölgenin `zone_shares` tablosunda bir nonce'u var. İptal satırı siler, o bölgeye verilmiş bütün bağlantılar geçersiz olur; yeni bağlantı yeni nonce alır, eski bağlantı geri gelmez. Bölge silinince paylaşımı da gider (`ON DELETE CASCADE`). Paylaşım bölgenin `updated_at`'ini değiştirmez.
+- **Tek tip ret:** kurcalanmış, süresi dolmuş, iptal edilmiş ya da silinmiş bölgenin bağlantısı aynı `404 share_not_found` yanıtını alır.
+- **Sızıntıya karşı:** paylaşım yanıtları `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` taşır; sayfa harita döşemelerini `no-referrer` ile ister, böylece adres çubuğundaki belirteç döşeme sunucusuna gitmez. Paylaşılan yanıtta sahibin kimliği yok, yalnız kullanıcı adı (`shared_by`).
+- **Sır:** `SHARE_SECRET` (en az 32 karakter) verilirse o kullanılır. Verilmezse ilk paylaşımda `CACHE_DIR/share-secret` dosyası 32 rastgele baytla, `0600` izniyle oluşturulur. Sırrı değiştirmek bütün bağlantıları birden geçersiz kılar.
+- **Hız sınırı:** üretme/iptal IP başına dakikada 20, görüntüleme 120 istek.
+
 ### Geri al / yinele
 
 Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").
@@ -332,6 +352,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 - **Arayüz:** dışarıdan gelen her metni kaçışlayarak basar.
 - **Hesaplar:** yukarıdaki [Hesaplar](#hesaplar) bölümüne bak: Argon2id, yalnız özeti saklanan oturum belirteci, HttpOnly/SameSite çerez, hesap kilidi ve hız sınırı.
 - **Sahiplik:** okuma ve yazma koşulları tek yerde (`Auth\Access`) üretilir; bkz. [Bölge sahipliği](#bölge-sahipliği).
+- **Paylaşım bağlantıları:** imzalı, süreli ve iptal edilebilir; bkz. [Salt okunur paylaşım bağlantısı](#salt-okunur-paylaşım-bağlantısı).
 
 ## Yapı
 
@@ -344,8 +365,10 @@ pafta/
 │  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı, kaynak denetimi
 │  ├─ Geo/            küresel alan ve çevre, çokgen geçerliliği (kesişme), kutu ve nokta ayrıştırma
 │  ├─ Zones/          doğrulama, GeoJSON/KML içe aktarma, dışa aktarma ve CSV alan raporu, kilitli kayıt
-│  └─ Controllers/    Home, Zone, Import, Place
-├─ views/home.php     arayüz
+│  ├─ Auth/           hesaplar, oturum, okuma/yazma yetkisi (Access)
+│  ├─ Share/          imzalı paylaşım belirteci
+│  └─ Controllers/    Home, Zone, Import, Export, Place, Auth, Share
+├─ views/             home.php arayüz, paylasim.php salt okunur paylaşım sayfası
 ├─ database/          schema.sql (tekrar çalıştırılabilir), seed.sql
 ├─ docs/sorunlar.md   bilinen sorunlar ve test eksikleri
 ├─ tests/             PHPUnit

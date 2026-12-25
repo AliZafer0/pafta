@@ -268,6 +268,7 @@
     sahiplikGoster(z);
   }
 
+  let paylasimBolge = null; // paylaşım paneli açık olan bölgenin dbId'si
   function sahiplikGoster(z) {
     const a = z.access || erisim({});
     const kutu = $('#sahiplik');
@@ -279,6 +280,9 @@
     else if (a.ownership === 'other') metin.innerHTML = `<b>${esc(a.owner_name || 'başka bir kullanıcı')}</b> bölgesi · yalnız görüntüleme`;
     else metin.textContent = a.editable ? 'Ortak bölge · herkes görür ve değiştirir' : 'Ortak bölge · değiştirmek için giriş yap';
     dugme.hidden = !(z.dbId && a.ownership === 'mine');
+    const paylas = $('#paylas');
+    paylas.hidden = dugme.hidden;
+    if (paylas.hidden || paylasimBolge !== z.dbId) paylasimKapat();
     dugme.textContent = a.public ? 'Gizle' : 'Herkese aç';
     dugme.title = a.public ? 'Yalnız sen görebil' : 'Herkes görebilsin; değiştirmek yine yalnız sende';
     const salt = !duzenlenebilir(z);
@@ -299,6 +303,79 @@
       toast(yeni ? 'Bölge artık herkese açık; değiştirmek yine yalnız sende.' : 'Bölge artık yalnız sana görünüyor.');
     } catch (err) {
       toast(`Görünürlük değişmedi: ${err.message}`);
+    }
+  });
+
+  // Salt okunur paylaşım bağlantısı: yalnız kendi bölgen için. Bağlantı sunucuda imzalanır; iptal bütün
+  // bağlantıları birden geçersiz kılar.
+  function paylasimKapat() {
+    paylasimBolge = null;
+    $('#paylas-panel').hidden = true;
+    $('#paylas').setAttribute('aria-expanded', 'false');
+    $('#paylas-sonuc').hidden = true;
+    $('#paylas-adres').value = '';
+  }
+  function paylasimDurum(etkin) {
+    $('#paylas-durum').textContent = etkin
+      ? 'Bu bölgenin etkin paylaşım bağlantıları var. Bağlantıyı alan herkes giriş yapmadan görebilir, değiştiremez.'
+      : 'Henüz paylaşım bağlantısı yok. Bağlantıyı alan kişi bölgeyi giriş yapmadan görür, değiştiremez.';
+    $('#paylas-iptal').hidden = !etkin;
+  }
+  $('#paylas').addEventListener('click', async () => {
+    const z = zones.get(selectedId);
+    if (!z?.dbId) return;
+    if (paylasimBolge === z.dbId) { paylasimKapat(); return; }
+    paylasimKapat();
+    paylasimBolge = z.dbId;
+    $('#paylas-panel').hidden = false;
+    $('#paylas').setAttribute('aria-expanded', 'true');
+    $('#paylas-durum').textContent = 'Durum okunuyor…';
+    $('#paylas-iptal').hidden = true;
+    try {
+      const d = await api(`/api/v1/zones/${z.dbId}/share`);
+      if (paylasimBolge === z.dbId) paylasimDurum(d.active);
+    } catch (err) {
+      $('#paylas-durum').textContent = `Durum okunamadı: ${err.message}`;
+    }
+  });
+  $('#paylas-uret').addEventListener('click', async () => {
+    const id = paylasimBolge;
+    if (!id) return;
+    try {
+      const d = await api(`/api/v1/zones/${id}/share`, { method: 'POST', body: JSON.stringify({ days: Number($('#paylas-sure').value) }) });
+      if (paylasimBolge !== id) return;
+      $('#paylas-adres').value = new URL(d.url, location.origin).href;
+      $('#paylas-sonuc').hidden = false;
+      paylasimDurum(true);
+      $('#paylas-durum').textContent = `Bağlantı ${new Date(d.expires_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} tarihine kadar geçerli.`;
+      $('#paylas-adres').select();
+    } catch (err) {
+      toast(`Bağlantı üretilemedi: ${err.message}`);
+    }
+  });
+  $('#paylas-kopyala').addEventListener('click', async () => {
+    const adres = $('#paylas-adres').value;
+    if (!adres) return;
+    try {
+      await navigator.clipboard.writeText(adres);
+      toast('Bağlantı kopyalandı.');
+    } catch {
+      $('#paylas-adres').select();
+      toast('Kopyalanamadı; bağlantı seçili, elle kopyalayabilirsin.');
+    }
+  });
+  $('#paylas-iptal').addEventListener('click', async () => {
+    const id = paylasimBolge;
+    if (!id || !confirm('Bu bölge için üretilmiş bütün paylaşım bağlantıları geçersiz olacak. Devam edilsin mi?')) return;
+    try {
+      await api(`/api/v1/zones/${id}/share`, { method: 'DELETE' });
+      if (paylasimBolge !== id) return;
+      $('#paylas-sonuc').hidden = true;
+      $('#paylas-adres').value = '';
+      paylasimDurum(false);
+      toast('Paylaşım bağlantıları iptal edildi.');
+    } catch (err) {
+      toast(`İptal edilemedi: ${err.message}`);
     }
   });
 
