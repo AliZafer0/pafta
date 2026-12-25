@@ -26,43 +26,6 @@ final class HesapApiTest extends TestCase
         self::pdo()->exec('DELETE FROM users');
     }
 
-    /**
-     * Çerezli istek.
-     *
-     * @param array<string, string> $headers
-     * @return array{status: int, json: mixed, cookie: string|null, setCookie: string|null}
-     */
-    private static function istek(string $method, string $path, mixed $body = null, ?string $cookie = null, array $headers = []): array
-    {
-        $headers += $body === null ? [] : ['Content-Type' => 'application/json'];
-        if ($cookie !== null) {
-            $headers['Cookie'] = 'pafta_oturum=' . $cookie;
-        }
-        $lines = [];
-        foreach ($headers as $k => $v) {
-            $lines[] = "$k: $v";
-        }
-        $ctx = stream_context_create(['http' => [
-            'method' => $method,
-            'header' => implode("\r\n", $lines),
-            'content' => is_string($body) ? $body : ($body === null ? '' : json_encode($body)),
-            'ignore_errors' => true,
-            'timeout' => 20,
-        ]]);
-        $raw = file_get_contents(self::$base . $path, false, $ctx);
-        preg_match('#^HTTP/\S+ (\d{3})#', $http_response_header[0] ?? '', $m);
-        $set = null;
-        $value = null;
-        foreach ($http_response_header as $h) {
-            if (stripos($h, 'Set-Cookie: pafta_oturum=') === 0) {
-                $set = substr($h, 12);
-                preg_match('/^pafta_oturum=([^;]*)/', $set, $c);
-                $value = $c[1];
-            }
-        }
-        return ['status' => (int) ($m[1] ?? 0), 'json' => json_decode((string) $raw, true), 'cookie' => $value, 'setCookie' => $set];
-    }
-
     private static function kaydol(string $ad = 'ali.veli', string $parola = self::PAROLA): array
     {
         return self::istek('POST', '/api/v1/auth/register', ['username' => $ad, 'password' => $parola]);

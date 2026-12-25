@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS `sessions` (
   CONSTRAINT `fk_sessions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Bölge sahipliği: owner_id NULL ise ortak bölge (herkes görür). Sahipli bölge öntanımlı özeldir (is_public = 0).
+-- Kullanıcı silinince bölgeleri de silinir.
+ALTER TABLE `zones` ADD COLUMN IF NOT EXISTS `owner_id` BIGINT UNSIGNED NULL DEFAULT NULL AFTER `meta_json`;
+ALTER TABLE `zones` ADD COLUMN IF NOT EXISTS `is_public` TINYINT(1) NOT NULL DEFAULT 0 AFTER `owner_id`;
+ALTER TABLE `zones` ADD INDEX IF NOT EXISTS `idx_zones_owner` (`owner_id`, `is_public`);
+ALTER TABLE `zones` ADD CONSTRAINT `fk_zones_owner` FOREIGN KEY IF NOT EXISTS (`owner_id`) REFERENCES `users` (`id`) ON DELETE CASCADE;
+
 -- geometry_json → geometry_geom, sınır kutusu ve merkez
 DROP TRIGGER IF EXISTS `trg_zones_bi`;
 DROP TRIGGER IF EXISTS `trg_zones_bu`;

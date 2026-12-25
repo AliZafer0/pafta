@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pafta\Controllers;
 
+use Pafta\Auth\Access;
 use Pafta\Database;
 use Pafta\Geo\Area;
 use Pafta\Geo\BoundingBox;
@@ -23,8 +24,10 @@ use PDO;
  */
 final class ZoneController
 {
-    private const LIST_COLUMNS = 'id, name, area_m2, created_at, updated_at';
-    private const FULL_COLUMNS = 'id, name, geometry_json, bbox_json, centroid_json, area_m2, tags_json, style_json, meta_json, created_at, updated_at';
+    /** Sahiplik sütunları: present() bunları `ownership`/`public`/`editable`'a çevirir, ham kimlik dışarı çıkmaz. */
+    public const OWNER_COLUMNS = 'owner_id, is_public, (SELECT u.username FROM users u WHERE u.id = zones.owner_id) AS owner_name';
+    private const LIST_COLUMNS = 'id, name, area_m2, created_at, updated_at, ' . self::OWNER_COLUMNS;
+    private const FULL_COLUMNS = 'id, name, geometry_json, bbox_json, centroid_json, area_m2, tags_json, style_json, meta_json, created_at, updated_at, ' . self::OWNER_COLUMNS;
     private const MAX_WITH_GEOMETRY = 1000;
     /** Görünen alan isteğinde öntanımlı en çok bölge. */
     private const BOX_LIMIT = 500;
@@ -39,10 +42,18 @@ final class ZoneController
     private const WRITES_PER_MINUTE = 60;
 
     private PDO $pdo;
+    private Access $access;
 
     public function __construct()
     {
         $this->pdo = Database::connection();
+        $this->access = Access::current();
+    }
+
+    /** @param list<array<string, mixed>> $rows */
+    private function presentAll(array $rows): array
+    {
+        return array_map(fn (array $r): array => self::present($r, $this->access), $rows);
     }
 
     /**
@@ -72,10 +83,11 @@ final class ZoneController
             return;
         }
         if (($_GET['with'] ?? '') === 'geometry') {
-            $rows = $this->pdo
-                ->query('SELECT ' . self::FULL_COLUMNS . ' FROM zones ORDER BY id DESC LIMIT ' . self::MAX_WITH_GEOMETRY)
-                ->fetchAll();
-            Json::send(['items' => array_map([self::class, 'present'], $rows), 'count' => count($rows)]);
+            [$see, $seeArgs] = $this->access->readable();
+            $stmt = $this->pdo->prepare('SELECT ' . self::FULL_COLUMNS . " FROM zones WHERE $see ORDER BY id DESC LIMIT " . self::MAX_WITH_GEOMETRY);
+            $stmt->execute($seeArgs);
+            $rows = $stmt->fetchAll();
+            Json::send(['items' => $this->presentAll($rows), 'count' => count($rows)]);
             return;
         }
 
@@ -83,11 +95,15 @@ final class ZoneController
         $limit = min(100, max(1, (int) ($_GET['limit'] ?? 10)));
         $q = trim(mb_substr((string) ($_GET['q'] ?? ''), 0, 100));
 
-        $where = '';
-        $args = [];
+        [$see, $args] = $this->access->readable();
+        $where = "WHERE $see";
         if ($q !== '') {
-            $where = "WHERE name LIKE :q ESCAPE '\\\\'";
+            $where .= " AND name LIKE :q ESCAPE '\\\\'";
             $args[':q'] = '%' . addcslashes($q, '%_\\') . '%';
+        }
+        if (($_GET['owner'] ?? '') === 'me') {
+            $where .= ' AND owner_id = :me';
+            $args[':me'] = $this->access->userId ?? 0;
         }
 
         $count = $this->pdo->prepare("SELECT COUNT(*) FROM zones $where");
@@ -108,7 +124,7 @@ final class ZoneController
         $rows = $stmt->fetchAll();
 
         Json::send([
-            'items' => array_map([self::class, 'present'], $rows),
+            'items' => $this->presentAll($rows),
             'page' => $page,
             'per_page' => $limit,
             'total' => $total,
@@ -129,6 +145,9 @@ final class ZoneController
         }
         $limit = min(self::MAX_WITH_GEOMETRY, max(1, (int) ($_GET['limit'] ?? self::BOX_LIMIT)));
         [$where, $args] = $box->where();
+        [$see, $seeArgs] = $this->access->readable();
+        $where = "$where AND $see";
+        $args += $seeArgs;
         // Sürüm ve satırlar aynı anlık görüntüden okunur; yoksa araya giren bir yazma sürümü veriden ileri taşır.
         $this->pdo->beginTransaction();
         $revision = $this->revision();
@@ -139,7 +158,7 @@ final class ZoneController
         $truncated = count($rows) > $limit;
         $rows = array_slice($rows, 0, $limit);
         Json::send([
-            'items' => array_map([self::class, 'present'], $rows),
+            'items' => $this->presentAll($rows),
             'count' => count($rows),
             'truncated' => $truncated,
             'bbox' => $box->boxes,
@@ -165,21 +184,22 @@ final class ZoneController
         $limit = min(self::POINT_MAX, max(1, (int) ($_GET['limit'] ?? self::POINT_LIMIT)));
         $withGeometry = ($_GET['with'] ?? '') === 'geometry';
         $columns = $withGeometry ? self::FULL_COLUMNS : self::LIST_COLUMNS . ', bbox_json, style_json';
+        [$see, $seeArgs] = $this->access->readable();
         $this->pdo->beginTransaction();
         $revision = $this->revision();
         $stmt = $this->pdo->prepare(
             "SELECT $columns, ST_Touches(geometry_geom, ST_GeomFromText(:p0, 4326)) AS edge FROM zones
-             WHERE MBRContains(bbox_geom, ST_GeomFromText(:p1, 4326)) AND ST_Contains(geometry_geom, ST_GeomFromText(:p2, 4326))
+             WHERE MBRContains(bbox_geom, ST_GeomFromText(:p1, 4326)) AND ST_Contains(geometry_geom, ST_GeomFromText(:p2, 4326)) AND $see
              ORDER BY area_m2 ASC, id ASC LIMIT " . ($limit + 1)
         );
-        $stmt->execute([':p0' => $point->wkt(), ':p1' => $point->wkt(), ':p2' => $point->wkt()]);
+        $stmt->execute([':p0' => $point->wkt(), ':p1' => $point->wkt(), ':p2' => $point->wkt()] + $seeArgs);
         $rows = $stmt->fetchAll();
         $this->pdo->commit();
         $truncated = count($rows) > $limit;
         $rows = array_slice($rows, 0, $limit);
         Json::send([
             'point' => $point->toArray(),
-            'items' => array_map(static fn (array $r): array => ['edge' => (bool) $r['edge']] + self::present(array_diff_key($r, ['edge' => 0])), $rows),
+            'items' => array_map(fn (array $r): array => ['edge' => (bool) $r['edge']] + self::present(array_diff_key($r, ['edge' => 0]), $this->access), $rows),
             'count' => count($rows),
             'truncated' => $truncated,
             'revision' => $revision,
@@ -190,8 +210,9 @@ final class ZoneController
     public function intersectionsOf(string $id): void
     {
         $zoneId = self::id($id);
-        $stmt = $this->pdo->prepare('SELECT geometry_json FROM zones WHERE id = :id');
-        $stmt->execute([':id' => $zoneId ?? 0]);
+        [$see, $seeArgs] = $this->access->readable();
+        $stmt = $this->pdo->prepare("SELECT geometry_json FROM zones WHERE id = :id AND $see");
+        $stmt->execute([':id' => $zoneId ?? 0] + $seeArgs);
         $json = $stmt->fetchColumn();
         if ($zoneId === null || $json === false) {
             Json::error(404, 'not_found');
@@ -244,15 +265,17 @@ final class ZoneController
         $self = json_decode($geojson, true, 512, JSON_THROW_ON_ERROR);
         $selfArea = Area::of($self);
         $this->pdo->prepare('SET @pafta_g = ST_GeomFromGeoJSON(:j, 1, 4326)')->execute([':j' => $geojson]);
+        // Yalnız görülebilen bölgeler: başkasının özel bölgesi ne listede ne çakışma denetiminde çıkar.
+        [$see, $seeArgs] = $this->access->readable();
         $sql = 'SELECT id, name, area_m2, style_json, IF(area_m2 IS NULL OR area_m2 <= 0, geometry_json, NULL) AS geometry_json,
                 ST_AsGeoJSON(ST_Intersection(geometry_geom, @pafta_g)) AS overlap,
                 ST_Within(@pafta_g, geometry_geom) AS inside, ST_Within(geometry_geom, @pafta_g) AS covers
             FROM zones
-            WHERE MBRIntersects(bbox_geom, @pafta_g) AND ST_Intersects(geometry_geom, @pafta_g)'
+            WHERE MBRIntersects(bbox_geom, @pafta_g) AND ST_Intersects(geometry_geom, @pafta_g) AND ' . $see
             . ($exclude !== null ? ' AND id <> :ex' : '')
             . ' ORDER BY area_m2 DESC, id ASC LIMIT ' . (self::INTERSECT_MAX + 1);
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($exclude !== null ? [':ex' => $exclude] : []);
+        $stmt->execute(($exclude !== null ? [':ex' => $exclude] : []) + $seeArgs);
         $rows = $stmt->fetchAll();
         $truncated = count($rows) > self::INTERSECT_MAX;
         $items = [];
@@ -374,12 +397,15 @@ final class ZoneController
     private function extent(): void
     {
         // bbox_geom ST_Envelope'tur: dış halkanın 1. noktası en küçük, 3. noktası en büyük köşe.
-        $row = $this->pdo->query(
+        [$see, $seeArgs] = $this->access->readable();
+        $stmt = $this->pdo->prepare(
             'SELECT COUNT(*) AS n,
                 MIN(ST_X(ST_PointN(ST_ExteriorRing(bbox_geom), 1))) AS w, MIN(ST_Y(ST_PointN(ST_ExteriorRing(bbox_geom), 1))) AS s,
                 MAX(ST_X(ST_PointN(ST_ExteriorRing(bbox_geom), 3))) AS e, MAX(ST_Y(ST_PointN(ST_ExteriorRing(bbox_geom), 3))) AS n2
-             FROM zones'
-        )->fetch();
+             FROM zones WHERE ' . $see
+        );
+        $stmt->execute($seeArgs);
+        $row = $stmt->fetch();
         $n = (int) $row['n'];
         Json::send([
             'count' => $n,
@@ -391,7 +417,7 @@ final class ZoneController
     public function show(string $id): void
     {
         $row = $this->find($id);
-        $row === null ? Json::error(404, 'not_found') : Json::send(self::present($row));
+        $row === null ? Json::error(404, 'not_found') : Json::send(self::present($row, $this->access));
     }
 
     /** POST /api/v1/zones */
@@ -405,9 +431,18 @@ final class ZoneController
             self::badBody();
             return;
         }
-        $input = ZoneInput::forCreate($body);
-        if (!$input->ok()) {
-            Json::error(422, 'validation_failed', null, ['details' => $input->errors]);
+        if (!$this->access->canWriteCommon()) {
+            self::loginRequired();
+            return;
+        }
+        $public = self::publicFlag($body);
+        $input = ZoneInput::forCreate(array_diff_key($body, ['public' => 0]));
+        if (!$input->ok() || $public === false) {
+            Json::error(422, 'validation_failed', null, ['details' => [...$input->errors, ...($public === false ? ['public: true ya da false olmalı'] : [])]]);
+            return;
+        }
+        if ($public !== null && $this->access->userId === null) {
+            Json::error(422, 'validation_failed', null, ['details' => ['public: yalnız giriş yapınca; giriş yapmadan çizilen bölge zaten ortaktır']]);
             return;
         }
         if (!$this->overlapGate($body, null)) {
@@ -415,13 +450,13 @@ final class ZoneController
         }
 
         try {
-            [$id] = (new ZoneStore($this->pdo))->insertMany([$input->values]);
+            [$id] = (new ZoneStore($this->pdo))->insertMany([$input->values + self::ownerValues($this->access, $public)]);
         } catch (ZoneLimitException $e) {
             Json::error(507, 'zone_limit_reached', "En çok {$e->max} bölge saklanabilir.");
             return;
         }
 
-        Json::send(self::present($this->find((string) $id)), 201);
+        Json::send(self::present($this->find((string) $id), $this->access), 201);
     }
 
     /** PUT /api/v1/zones/{id} — yalnız gönderilen alanlar değişir. */
@@ -439,25 +474,42 @@ final class ZoneController
             self::badBody();
             return;
         }
-        $input = ZoneInput::forUpdate($body);
-        if (!$input->ok()) {
-            Json::error(422, 'validation_failed', null, ['details' => $input->errors]);
+        $public = self::publicFlag($body);
+        $input = ZoneInput::forUpdate(array_diff_key($body, ['public' => 0]));
+        $onlyPublic = $public !== null && $input->errors === ['güncellenecek alan yok'];
+        if ((!$input->ok() && !$onlyPublic) || $public === false) {
+            Json::error(422, 'validation_failed', null, ['details' => [...$input->errors, ...($public === false ? ['public: true ya da false olmalı'] : [])]]);
             return;
         }
-        if ($this->find($id) === null) {
+        $row = $this->find($id);
+        if ($row === null) {
             Json::error(404, 'not_found');
             return;
+        }
+        $rights = $this->access->describe($row);
+        if (!$rights['editable']) {
+            $rights['ownership'] === 'common' ? self::loginRequired() : self::forbidden();
+            return;
+        }
+        $values = $onlyPublic ? [] : $input->values;
+        if ($public !== null) {
+            if ($rights['ownership'] !== 'mine') {
+                Json::error(422, 'validation_failed', null, ['details' => ['public: yalnız kendi bölgenin görünürlüğünü değiştirebilirsin; ortak bölge zaten herkese açık']]);
+                return;
+            }
+            $values['is_public'] = $public ? 1 : 0;
         }
         if (!$this->overlapGate($body, self::id($id))) {
             return;
         }
 
-        $sets = implode(', ', array_map(static fn ($c) => "$c = :$c", array_keys($input->values)));
+        [$can, $canArgs] = $this->access->writable();
+        $sets = implode(', ', array_map(static fn ($c) => "$c = :$c", array_keys($values)));
         $this->pdo
-            ->prepare("UPDATE zones SET $sets WHERE id = :id")
-            ->execute(self::bind($input->values) + [':id' => self::id($id)]);
+            ->prepare("UPDATE zones SET $sets WHERE id = :id AND $can")
+            ->execute(self::bind($values) + [':id' => self::id($id)] + $canArgs);
 
-        Json::send(self::present($this->find($id)));
+        Json::send(self::present($this->find($id), $this->access));
     }
 
     /** DELETE /api/v1/zones/{id} */
@@ -471,8 +523,19 @@ final class ZoneController
             Json::error(400, 'invalid_id');
             return;
         }
-        $stmt = $this->pdo->prepare('DELETE FROM zones WHERE id = :id');
-        $stmt->execute([':id' => $zoneId]);
+        $row = $this->find((string) $zoneId);
+        if ($row === null) {
+            Json::error(404, 'not_found');
+            return;
+        }
+        $rights = $this->access->describe($row);
+        if (!$rights['editable']) {
+            $rights['ownership'] === 'common' ? self::loginRequired() : self::forbidden();
+            return;
+        }
+        [$can, $canArgs] = $this->access->writable();
+        $stmt = $this->pdo->prepare("DELETE FROM zones WHERE id = :id AND $can");
+        $stmt->execute([':id' => $zoneId] + $canArgs);
         $stmt->rowCount() === 0
             ? Json::error(404, 'not_found')
             : Json::send(['ok' => true, 'deleted_id' => $zoneId]);
@@ -492,19 +555,54 @@ final class ZoneController
             return;
         }
 
-        $marks = implode(',', array_fill(0, count($ids), '?'));
-        $found = $this->pdo->prepare("SELECT id FROM zones WHERE id IN ($marks)");
-        $found->execute($ids);
+        // Yalnız değiştirilebilenler silinir; ötekiler (yok, görülemez ya da başkasının) `skipped`'e düşer, ayrılmaz.
+        $named = [];
+        foreach ($ids as $i => $v) {
+            $named[":i$i"] = $v;
+        }
+        $marks = implode(',', array_keys($named));
+        [$can, $canArgs] = $this->access->writable();
+        $found = $this->pdo->prepare("SELECT id FROM zones WHERE id IN ($marks) AND $can");
+        $found->execute($named + $canArgs);
         $existing = array_map('intval', $found->fetchAll(PDO::FETCH_COLUMN));
 
         if ($existing) {
-            $this->pdo->prepare("DELETE FROM zones WHERE id IN ($marks)")->execute($ids);
+            $this->pdo->prepare("DELETE FROM zones WHERE id IN ($marks) AND $can")->execute($named + $canArgs);
         }
         Json::send([
             'ok' => true,
             'deleted' => $existing,
             'skipped' => array_values(array_diff($ids, $existing)),
         ]);
+    }
+
+    private static function loginRequired(): void
+    {
+        Json::error(401, 'login_required', 'Bunun için giriş yapmalısın.');
+    }
+
+    private static function forbidden(): void
+    {
+        Json::error(403, 'forbidden', 'Bu bölge başka bir kullanıcıya ait; yalnız görüntüleyebilirsin.');
+    }
+
+    /**
+     * Gövdedeki `public` alanı: yoksa null, `true`/`false` ise 1/0, başka bir değerse `false` (geçersiz; çağıran 422 döner).
+     *
+     * @param array<string, mixed> $body
+     */
+    private static function publicFlag(array $body): bool|int|null
+    {
+        if (!array_key_exists('public', $body)) {
+            return null;
+        }
+        return is_bool($body['public']) ? (int) $body['public'] : false;
+    }
+
+    /** @return array{owner_id: int|null, is_public: int} */
+    public static function ownerValues(Access $access, bool|int|null $public = null): array
+    {
+        return ['owner_id' => $access->userId, 'is_public' => $access->userId !== null && $public ? 1 : 0];
     }
 
     private static function badBody(): void
@@ -521,8 +619,9 @@ final class ZoneController
         if ($zoneId === null) {
             return null;
         }
-        $stmt = $this->pdo->prepare('SELECT ' . self::FULL_COLUMNS . ' FROM zones WHERE id = :id');
-        $stmt->execute([':id' => $zoneId]);
+        [$see, $seeArgs] = $this->access->readable();
+        $stmt = $this->pdo->prepare('SELECT ' . self::FULL_COLUMNS . " FROM zones WHERE id = :id AND $see");
+        $stmt->execute([':id' => $zoneId] + $seeArgs);
         return $stmt->fetch() ?: null;
     }
 
@@ -550,8 +649,10 @@ final class ZoneController
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
-    public static function present(array $row): array
+    public static function present(array $row, ?Access $access = null): array
     {
+        $rights = $access !== null && array_key_exists('owner_id', $row) ? $access->describe($row) : [];
+        $row = array_diff_key($row, ['owner_id' => 0, 'is_public' => 0, 'owner_name' => 0]);
         $out = [];
         foreach ($row as $k => $v) {
             if (str_ends_with($k, '_json')) {
@@ -564,6 +665,6 @@ final class ZoneController
                 $out[$k] = $v;
             }
         }
-        return $out;
+        return $out + $rights;
     }
 }

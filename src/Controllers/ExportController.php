@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pafta\Controllers;
 
+use Pafta\Auth\Access;
 use Pafta\Database;
 use Pafta\Geo\BoundingBox;
 use Pafta\Http\Json;
@@ -77,6 +78,11 @@ final class ExportController
             $args += $boxArgs;
         }
 
+        // Yalnız görülebilen bölgeler: başkasının özel bölgesi kimliğiyle istense de dışa aktarılmaz.
+        $access = Access::current();
+        [$see, $seeArgs] = $access->readable();
+        $where[] = $see;
+        $args += $seeArgs;
         $sql = 'SELECT ' . ($format === 'csv' ? self::CSV_COLUMNS : self::COLUMNS) . ' FROM zones'
             . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
             . ' ORDER BY id LIMIT ' . (self::MAX_ZONES + 1);

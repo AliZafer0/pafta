@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pafta\Controllers;
 
+use Pafta\Auth\Access;
 use Pafta\Config;
 use Pafta\Database;
 use Pafta\Http\Json;
@@ -110,11 +111,18 @@ final class ImportController
             return;
         }
 
+        $access = Access::current();
+        if (!$access->canWriteCommon()) {
+            Json::error(401, 'login_required', 'İçe aktarmak için giriş yapmalısın.');
+            return;
+        }
         if (!RateLimit::allow('import-zones', self::ZONES_PER_10_MINUTES, 600, count($plan->valid))) {
             return;
         }
+        // Giriş yapmış kullanıcının aktardığı bölgeler ona ait ve özel; giriş yapmamışınki ortak.
+        $owner = ZoneController::ownerValues($access);
         try {
-            $ids = (new ZoneStore(Database::connection()))->insertMany(array_column($plan->valid, 'values'));
+            $ids = (new ZoneStore(Database::connection()))->insertMany(array_map(static fn (array $v): array => $v + $owner, array_column($plan->valid, 'values')));
         } catch (ZoneLimitException $e) {
             Json::error(507, 'zone_limit_reached', "En çok {$e->max} bölge saklanabilir; şu an {$e->remaining} bölgelik yer var.", ['remaining' => $e->remaining]);
             return;

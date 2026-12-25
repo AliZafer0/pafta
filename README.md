@@ -200,7 +200,7 @@ Bir bölgenin çevresinde belli bir mesafedeki alan (ör. bir dere yatağının 
 
 ### Hesaplar
 
-Üst çubuktaki **Giriş** düğmesi giriş ve kayıt penceresini açar. Hesap şimdilik yalnız kimliği tanıtır; bölgeler herkese açık kalır (sahiplik sonraki adım).
+Üst çubuktaki **Giriş** düğmesi giriş ve kayıt penceresini açar. Girişli kullanıcının çizdiği bölgeler onundur; aşağıdaki [Bölge sahipliği](#bölge-sahipliği) bölümüne bak.
 
 | Yöntem | Yol | Açıklama |
 | --- | --- | --- |
@@ -214,6 +214,24 @@ Bir bölgenin çevresinde belli bir mesafedeki alan (ör. bir dere yatağının 
 - **Oturum:** 32 rastgele baytlık belirteç `pafta_oturum` çerezinde durur. Çerez `HttpOnly` ve `SameSite=Lax`; HTTPS'te (Cloudflare gibi vekil arkasında da) `Secure`. Veritabanında belirtecin yalnız SHA-256 özeti tutulur, tablo sızsa bile oturum çalınamaz. Kullanılmayan oturum 30 günde biter, kullanıldıkça uzar ama açılışından 90 gün sonra mutlaka biter. Uzatma saatte en çok bir kez yazılır. Bir kullanıcının en çok 20 oturumu açık kalır, fazlası en eskiden kapanır. Girişte elde bir çerez varsa o oturum kapatılır (oturum sabitleme olmasın).
 - **Tahmin denemeleri:** giriş IP başına dakikada 10, kayıt saatte 5 (geçersiz istekler sayılmaz). Bir hesaba art arda 10 yanlış parola o hesabı 15 dakika kilitler. Var olmayan adla girişte de sahte bir parola doğrulaması yapılır ve yanıt aynıdır: yanıt süresinden ya da iletiden adın kayıtlı olup olmadığı anlaşılmaz (kayıt ucu adın alınmış olduğunu doğal olarak söyler).
 - **Ayarlar:** `REGISTRATION_OPEN=false` yeni kaydı kapatır. `MAX_USERS` hesap sayısını sınırlar (0 = sınırsız). `COOKIE_SECURE=1/0` Secure bayrağını zorlar (öntanımlı `auto`).
+
+### Bölge sahipliği
+
+Üç tür bölge var:
+
+| Tür | Kim görür | Kim değiştirir | Nasıl oluşur |
+|---|---|---|---|
+| **Ortak** | herkes | herkes (`ANONYMOUS_WRITES=false` ise yalnız girişliler) | girişsiz çizilen ya da sahipliğinden önce kalan bölge |
+| **Özel** | yalnız sahibi | yalnız sahibi | girişliyken çizilen ya da içe aktarılan bölge |
+| **Açık** | herkes | yalnız sahibi | sahibi panelde **Herkese aç** dedi (`{"public": true}`) |
+
+- **API alanları:** her bölge satırında `ownership` (`mine`, `common`, `other`), `public`, `editable`; başkasının açık bölgesinde ayrıca `owner_name`. Sahibin kimliği yanıtta yer almaz.
+- **Süzgeç:** `GET /api/v1/zones?owner=me` yalnız kendi bölgelerini listeler (girişsizse boş liste).
+- **Görünmezlik her yerde aynı:** liste, `bbox`, nokta sorgusu, kesişim sorgusu, kaydetmeden önceki çakışma denetimi, kapsam kutusu ve dışa aktarma aynı okuma koşulunu kullanır. Bu yüzden başkasının özel bölgesi hiçbir uçtan, örtüşme uyarısı yoluyla bile sızmaz. Görülmeyen bölge için yanıt `404`'tür; var olup olmadığı anlaşılmaz.
+- **Yazma yanıtları:** görülen ama değiştirilemeyen bölgede `403 forbidden`; ortak bölgeyi girişsiz değiştirme kapalıysa `401 login_required`. `UPDATE` ve `DELETE` sorguları yazma koşulunu `WHERE`'de taşır, denetim ile yazma arasında yarış olmaz. Toplu silmede yetki olmayanlar `skipped` olarak döner.
+- **`public` alanı:** yalnız kendi bölgende verilebilir; girişsiz ya da başkasının bölgesinde `422`.
+- **Hesap silinince** bölgeleri de silinir (`ON DELETE CASCADE`).
+- **Arayüz:** seçili bölgenin panelinde sahiplik satırı; başkasının açık bölgesinde ad, stil ve köşeler kilitlenir. Giriş ve çıkıştan sonra harita yeniden yüklenir.
 
 ### Geri al / yinele
 
@@ -313,6 +331,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 - **Sorgular:** hepsi parametreli. Beklenmeyen hatalar günlüğe yazılır, ayrıntısı yalnız `APP_DEBUG` açıkken istemciye gider.
 - **Arayüz:** dışarıdan gelen her metni kaçışlayarak basar.
 - **Hesaplar:** yukarıdaki [Hesaplar](#hesaplar) bölümüne bak: Argon2id, yalnız özeti saklanan oturum belirteci, HttpOnly/SameSite çerez, hesap kilidi ve hız sınırı.
+- **Sahiplik:** okuma ve yazma koşulları tek yerde (`Auth\Access`) üretilir; bkz. [Bölge sahipliği](#bölge-sahipliği).
 
 ## Yapı
 

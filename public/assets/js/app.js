@@ -150,6 +150,11 @@
     };
   }
 
+  /** Sunucunun sahiplik alanları; eski sunucu göndermezse ortak ve düzenlenebilir sayılır. */
+  const erisim = (row) => ({ ownership: row.ownership ?? 'common', public: row.public ?? true, editable: row.editable ?? true, owner_name: row.owner_name ?? null });
+  const duzenlenebilir = (z) => z?.access?.editable !== false;
+  let girisYapan = null; // oturumdaki kullanıcı (hesap bölümü günceller)
+
   /** Koridor: çizgiden türeyen bölge; köşeleriyle değil genişliğiyle düzenlenir. */
   const koridorMu = (z) => z.meta?.buffer?.source === 'line' && Array.isArray(z.meta.buffer.line);
   function addZone({ layer, name, style, dbId, ref, shape = null, meta }) {
@@ -220,7 +225,8 @@
     if (z) {
       applyStyle(z);
       z.layer.bringToFront();
-      if (z.shape) daireDuzenleAc(z);
+      if (!duzenlenebilir(z)) { /* başkasının açık bölgesi: yalnız görüntüleme */ }
+      else if (z.shape) daireDuzenleAc(z);
       // koridor çizgisinden türer: köşeleri tek tek değil, genişliğiyle düzenlenir
       else if (!koridorMu(z)) z.layer.editing?.enable();
       if (focus) map.fitBounds(z.layer.getBounds(), { padding: [60, 60], maxZoom: 17, animate: !reduceMotion });
@@ -259,7 +265,42 @@
     $('#stil-dolgu').value = z.style.fillOpacity;
     $('#stil-cizgi').value = z.style.dashArray || '';
     if (!z._saving) saveState.textContent = z.dbId ? `Kayıtlı · #${z.dbId}` : 'Henüz kaydedilmedi';
+    sahiplikGoster(z);
   }
+
+  function sahiplikGoster(z) {
+    const a = z.access || erisim({});
+    const kutu = $('#sahiplik');
+    const metin = $('#sahiplik-metin');
+    const dugme = $('#gorunurluk');
+    kutu.dataset.tur = z.dbId ? a.ownership : 'new';
+    if (!z.dbId) metin.textContent = 'Kaydedilince ' + (girisYapan ? 'senin olur; yalnız sen görürsün.' : 'ortak olur; herkes görür.');
+    else if (a.ownership === 'mine') metin.innerHTML = a.public ? '<b>Senin bölgen</b> · herkes görür, yalnız sen değiştirirsin' : '<b>Senin bölgen</b> · yalnız sen görürsün';
+    else if (a.ownership === 'other') metin.innerHTML = `<b>${esc(a.owner_name || 'başka bir kullanıcı')}</b> bölgesi · yalnız görüntüleme`;
+    else metin.textContent = a.editable ? 'Ortak bölge · herkes görür ve değiştirir' : 'Ortak bölge · değiştirmek için giriş yap';
+    dugme.hidden = !(z.dbId && a.ownership === 'mine');
+    dugme.textContent = a.public ? 'Gizle' : 'Herkese aç';
+    dugme.title = a.public ? 'Yalnız sen görebil' : 'Herkes görebilsin; değiştirmek yine yalnız sende';
+    const salt = !duzenlenebilir(z);
+    $('#secili-dolu').toggleAttribute('data-salt', salt);
+    nameInput.readOnly = salt;
+    $('#sil').disabled = salt;
+  }
+
+  $('#gorunurluk').addEventListener('click', async () => {
+    const z = zones.get(selectedId);
+    if (!z?.dbId || z.access?.ownership !== 'mine') return;
+    const yeni = !z.access.public;
+    try {
+      const data = await api(`/api/v1/zones/${z.dbId}`, { method: 'PUT', body: JSON.stringify({ public: yeni }) });
+      z.access = erisim(data);
+      forget(z.dbId);
+      renderSelected();
+      toast(yeni ? 'Bölge artık herkese açık; değiştirmek yine yalnız sende.' : 'Bölge artık yalnız sana görünüyor.');
+    } catch (err) {
+      toast(`Görünürlük değişmedi: ${err.message}`);
+    }
+  });
 
   $('#renkler').innerHTML = PALETTE.map(
     ([hex, name]) => `<button type="button" role="radio" aria-checked="false" aria-label="${name}" title="${name}" data-renk="${hex}" style="--r:${hex}"></button>`,
@@ -331,6 +372,7 @@
   // Aynı bölgenin kayıtları sıraya girer: ilk kayıt bitip kimlik gelmeden ikinci POST atılmaz (kopya kayıt olmaz).
   const timers = new Map();
   function scheduleSave(id, delay = 500) {
+    if (!duzenlenebilir(zones.get(id))) return; // başkasının bölgesi: sunucu zaten reddeder, hiç gönderme
     clearTimeout(timers.get(id));
     timers.set(id, setTimeout(() => {
       timers.delete(id);
@@ -371,6 +413,7 @@
         ? await api(`/api/v1/zones/${z.dbId}`, { method: 'PUT', body })
         : await api('/api/v1/zones', { method: 'POST', body });
       const isNew = !z.dbId;
+      z.access = erisim(data);
       z.dbId = data.id;
       z.ref.dbId = data.id;
       refsByDb.set(data.id, z.ref);
@@ -1234,6 +1277,7 @@
     const layer = layerFromGeometry(row.geometry);
     if (!layer) return null;
     const z = addZone({ layer, name: row.name, style: row.style || {}, dbId: row.id, shape: row.meta?.shape ?? null, meta: row.meta });
+    z.access = erisim(row);
     z.stamp = row.updated_at;
     z.seen = performance.now();
     return z;
@@ -1632,6 +1676,7 @@
   });
 
   async function reloadZones() {
+    invalidate();
     select(null);
     for (const id of [...zones.keys()]) removeZone(id);
     await loadZones({ fit: false });
@@ -2006,6 +2051,9 @@
         kullanici = data.user;
         parola.value = '';
         goster();
+        girisYapan = kullanici;
+        reloadZones(); // artık kendi özel bölgelerin de görünür
+        loadList();
         pencere.close();
         toast(kip === 'kayit' ? `Hesabın açıldı. Hoş geldin, ${kullanici.username}.` : `Giriş yaptın: ${kullanici.username}`);
       } catch (err) {
@@ -2029,6 +2077,9 @@
         const data = await api('/api/v1/auth/logout', { method: 'POST', body: JSON.stringify({ everywhere: herYerden }) });
         kullanici = null;
         goster();
+        girisYapan = null;
+        reloadZones(); // özel bölgeler haritadan kalkar
+        loadList();
         pencere.close();
         toast(herYerden ? `Bütün cihazlardan çıkıldı (${data.closed_sessions} oturum).` : 'Çıkış yapıldı.');
       } catch (err) {
@@ -2048,7 +2099,7 @@
     parola.addEventListener('input', () => hata('parola', ''));
     pencere.addEventListener('close', () => (parola.value = ''));
 
-    api('/api/v1/auth/me').then((d) => { kullanici = d.user; goster(); }).catch(() => {});
+    api('/api/v1/auth/me').then((d) => { kullanici = girisYapan = d.user; goster(); const z = zones.get(selectedId); if (z) renderSelected(); }).catch(() => {});
     return { get kullanici() { return kullanici; } };
   })();
 
