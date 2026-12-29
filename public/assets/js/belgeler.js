@@ -93,7 +93,7 @@
         const ms = Math.round(performance.now() - bas);
         const kalan = y.headers.get('RateLimit-Remaining');
         const kimlik = y.headers.get('X-Request-Id');
-        durum.textContent = `${y.status} ${y.statusText || ''} · ${ms} ms` +
+        durum.textContent = `${y.status}${y.statusText ? ' ' + y.statusText : ''} · ${ms} ms` +
           (kalan !== null ? ` · kalan istek ${kalan}` : '') + (kimlik ? ` · X-Request-Id ${kimlik}` : '');
         durum.className = 'durum ' + (y.ok ? 'iyi' : 'kotu');
         let metin = await y.text();
