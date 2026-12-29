@@ -1,0 +1,112 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * İstek günlüğü özeti.
+ *
+ *   php bin/istekler                 bugünün özeti
+ *   php bin/istekler 2026-12-29      belirli bir gün
+ *   php bin/istekler --son 60        son 60 dakika (bugünün ve dünün dosyasından)
+ *   php bin/istekler --id 3f9c…      tek bir isteğin satırı (X-Request-Id)
+ */
+
+use Pafta\Config;
+use Pafta\Http\RequestLog;
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+require dirname(__DIR__) . '/vendor/autoload.php';
+Config::load(dirname(__DIR__));
+
+$args = array_slice($argv, 1);
+$day = gmdate('Y-m-d');
+$since = null;
+$id = null;
+for ($i = 0; $i < count($args); $i++) {
+    $a = $args[$i];
+    if ($a === '--son') {
+        $since = time() - 60 * max(1, (int) ($args[++$i] ?? 60));
+    } elseif ($a === '--id') {
+        $id = (string) ($args[++$i] ?? '');
+    } elseif (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $a)) {
+        $day = $a;
+    } else {
+        fwrite(STDERR, "Kullanım: php bin/istekler [YYYY-AA-GG] [--son DAKİKA] [--id KİMLİK]\n");
+        exit(2);
+    }
+}
+
+$dir = RequestLog::dir();
+$files = $since !== null
+    ? [$dir . '/requests-' . gmdate('Y-m-d', $since) . '.jsonl', $dir . '/requests-' . gmdate('Y-m-d') . '.jsonl']
+    : [$dir . '/requests-' . $day . '.jsonl'];
+$files = array_values(array_unique(array_filter($files, 'is_file')));
+if ($files === []) {
+    fwrite(STDERR, "Günlük yok: $dir\n");
+    exit(1);
+}
+
+$n = 0;
+$status = [];
+$paths = [];
+$limited = [];
+$actors = [];
+foreach ($files as $f) {
+    $h = fopen($f, 'rb');
+    while (($line = fgets($h)) !== false) {
+        $r = json_decode($line, true);
+        if (!is_array($r)) {
+            continue;
+        }
+        if ($id !== null) {
+            if (($r['id'] ?? '') === $id) {
+                echo json_encode($r, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), "\n";
+                exit(0);
+            }
+            continue;
+        }
+        if ($since !== null && strtotime((string) ($r['t'] ?? '')) < $since) {
+            continue;
+        }
+        $n++;
+        $s = (int) ($r['s'] ?? 0);
+        $status[intdiv($s, 100) . 'xx'] = ($status[intdiv($s, 100) . 'xx'] ?? 0) + 1;
+        $key = ($r['m'] ?? '?') . ' ' . ($r['p'] ?? '?');
+        $paths[$key]['n'] = ($paths[$key]['n'] ?? 0) + 1;
+        $paths[$key]['ms'][] = (float) ($r['ms'] ?? 0);
+        $paths[$key]['err'] = ($paths[$key]['err'] ?? 0) + ($s >= 500 ? 1 : 0);
+        $actor = str_starts_with((string) ($r['a'] ?? 'anon'), 'anon') ? 'anon ' . ($r['ip'] ?? '?') : (string) $r['a'];
+        $actors[$actor] = ($actors[$actor] ?? 0) + 1;
+        if (!empty($r['rl'])) {
+            $limited[$actor] = ($limited[$actor] ?? 0) + 1;
+        }
+    }
+    fclose($h);
+}
+if ($id !== null) {
+    fwrite(STDERR, "Bulunamadı: $id\n");
+    exit(1);
+}
+
+$pct = static function (array $xs, float $p): float {
+    sort($xs);
+    return $xs === [] ? 0.0 : $xs[(int) min(count($xs) - 1, floor($p * count($xs)))];
+};
+ksort($status);
+printf("%d istek · %s\n\n", $n, implode(' · ', array_map(fn ($k, $v) => "$k $v", array_keys($status), $status)));
+uasort($paths, fn ($a, $b) => $b['n'] <=> $a['n']);
+printf("%-48s %7s %8s %8s %5s\n", 'Uç', 'istek', 'p50 ms', 'p95 ms', '5xx');
+foreach (array_slice($paths, 0, 15, true) as $k => $p) {
+    printf("%-48s %7d %8.1f %8.1f %5d\n", mb_strimwidth($k, 0, 48, '…'), $p['n'], $pct($p['ms'], 0.5), $pct($p['ms'], 0.95), $p['err']);
+}
+arsort($actors);
+echo "\nEn çok istek yapanlar\n";
+foreach (array_slice($actors, 0, 8, true) as $k => $v) {
+    printf("  %-36s %7d%s\n", $k, $v, isset($limited[$k]) ? "  (429: {$limited[$k]})" : '');
+}
+if ($limited !== []) {
+    printf("\nSınıra takılan: %d istek, %d kaynak\n", array_sum($limited), count($limited));
+}

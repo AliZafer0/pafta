@@ -12,6 +12,8 @@ use Pafta\Controllers\KeyController;
 use Pafta\Controllers\PlaceController;
 use Pafta\Controllers\ShareController;
 use Pafta\Controllers\ZoneController;
+use Pafta\Http\RateLimit;
+use Pafta\Http\RequestLog;
 use Pafta\Router;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -22,6 +24,7 @@ if (PHP_SAPI === 'cli-server' && is_file(__DIR__ . parse_url($_SERVER['REQUEST_U
 }
 
 Config::load(dirname(__DIR__));
+RequestLog::start($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
 
 $router = new Router();
 
@@ -55,11 +58,31 @@ $router->get('/api/v1/keys', [KeyController::class, 'index']);
 $router->post('/api/v1/keys', [KeyController::class, 'store']);
 $router->delete('/api/v1/keys/{id}', [KeyController::class, 'destroy']);
 
-// API anahtarlı istek: geçersiz anahtar, yalnız okuma anahtarıyla yazma ve anahtarla hesap işlemleri burada durur.
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $uri = $_SERVER['REQUEST_URI'] ?? '/';
 // Yol, yönlendiricinin eşleştirdiği biçimde (yüzde kodları çözülmüş) denetlenir.
-if (!Auth::gate($method, rawurldecode((string) (parse_url($uri, PHP_URL_PATH) ?: '/')))) {
+$path = rawurldecode((string) (parse_url($uri, PHP_URL_PATH) ?: '/'));
+$api = str_starts_with($path, '/api/');
+$ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'yok');
+
+// 1. IP tavanı: veritabanına gitmeden önce (sayfa istekleri dahil).
+if (!RateLimit::ceiling($ip)) {
     return;
+}
+// 2. API anahtarlı istek: geçersiz anahtar, yalnız okuma anahtarıyla yazma ve anahtarla hesap işlemleri burada durur.
+if (!Auth::gate($method, $path)) {
+    return;
+}
+// 3. İsteği yapanın genel sınırı ve günlükteki kimliği.
+if ($api) {
+    try {
+        $actor = ($k = Auth::apiKey()) !== null ? 'key:' . $k['prefix'] : (($u = Auth::user()) !== null ? 'user:' . $u['id'] : 'anon');
+    } catch (Throwable $e) {
+        $actor = 'anon'; // veritabanı yoksa denetleyici kendi hatasını verir
+    }
+    RequestLog::actor($actor);
+    if (!RateLimit::actor($actor, $ip)) {
+        return;
+    }
 }
 $router->dispatch($method, $uri);

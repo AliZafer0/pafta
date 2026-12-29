@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pafta;
 
 use Pafta\Http\Json;
+use Pafta\Http\RequestLog;
 use Throwable;
 
 /**
@@ -14,7 +15,7 @@ use Throwable;
  */
 final class Router
 {
-    /** @var array<string, list<array{regex: string, handler: callable|array{class-string, string}}>> */
+    /** @var array<string, list<array{regex: string, handler: callable|array{class-string, string}, pattern: string}>> */
     private array $routes = [];
 
     public function get(string $pattern, callable|array $handler): void
@@ -40,14 +41,14 @@ final class Router
     private function add(string $method, string $pattern, callable|array $handler): void
     {
         $regex = preg_replace('#\{([a-zA-Z_][a-zA-Z0-9_]*)\}#', '(?P<$1>[^/]+)', $pattern);
-        $this->routes[$method][] = ['regex' => '#^' . $regex . '$#', 'handler' => $handler];
+        $this->routes[$method][] = ['regex' => '#^' . $regex . '$#', 'handler' => $handler, 'pattern' => $pattern];
     }
 
     /**
      * Yolu eşleştirir. Dönüş: ['status' => 200, 'handler' => ..., 'params' => [...]]
      * ya da ['status' => 404] / ['status' => 405, 'allow' => [...]].
      *
-     * @return array{status: int, handler?: callable|array, params?: array<string, string>, allow?: list<string>}
+     * @return array{status: int, handler?: callable|array, params?: array<string, string>, pattern?: string, allow?: list<string>}
      */
     public function match(string $method, string $uri): array
     {
@@ -57,7 +58,7 @@ final class Router
         foreach ($this->routes[$method] ?? [] as $route) {
             if (preg_match($route['regex'], $path, $m)) {
                 $params = array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY);
-                return ['status' => 200, 'handler' => $route['handler'], 'params' => $params];
+                return ['status' => 200, 'handler' => $route['handler'], 'params' => $params, 'pattern' => $route['pattern']];
             }
         }
 
@@ -77,6 +78,8 @@ final class Router
     {
         $match = $this->match($method, $uri);
         $api = str_starts_with(parse_url($uri, PHP_URL_PATH) ?: '/', '/api/');
+        // İstek günlüğüne ham yol değil kalıp yazılır: paylaşım belirteçleri günlüğe düşmez.
+        RequestLog::route($match['pattern'] ?? null);
 
         if ($match['status'] === 405) {
             header('Allow: ' . implode(', ', $match['allow']));

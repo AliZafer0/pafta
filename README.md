@@ -278,6 +278,35 @@ curl -H "X-Api-Key: pft_k3x9q2m7_…" -H "Content-Type: application/json" \
 - **Sınırlar:** kullanıcı başına 10 anahtar (`409 key_limit_reached`), dakikada 10 üretme. Ad 1–60 karakter, denetim karakteri olmadan.
 - **Tarayıcıdan kullanma:** API CORS izni vermez; başka bir sitedeki betik `Authorization` başlıklı istek gönderemez. Anahtarı yalnız sunucuda ya da kendi betiklerinde tut.
 
+### Hız sınırı ve istek günlüğü
+
+Bütün API iki adımda sınırlanır. Her yanıt `X-Request-Id` taşır; bir hata bildirirken bu kimlik verilirse günlükteki satır bulunur.
+
+1. **IP tavanı** (`RATE_LIMIT_IP`, dakikada 1200): kimlik doğrulamadan, yani veritabanına gitmeden önce aynı adresten gelen bütün istekler (sayfalar dahil) sayılır. Rastgele çerez ya da anahtarla gelen istek seli veritabanına ulaşmaz. Tek adresten çok sayıda hesap ya da anahtar açarak da aşılamaz.
+2. **İsteği yapanın sınırı** (dakikada): API anahtarı başına `RATE_LIMIT_KEY` (600), hesap başına `RATE_LIMIT_USER` (300), girişsiz istekte IP başına `RATE_LIMIT_ANON` (120). Kovalar ayrıdır; girişsiz kovanın dolması aynı adresteki hesabı etkilemez. `0` sınırı kapatır.
+
+Uç başına sınırlar (giriş, kayıt, içe aktarma, arama, yazma…) bunlara ek olarak geçerlidir.
+
+```
+RateLimit-Limit: 600
+RateLimit-Remaining: 597
+RateLimit-Reset: 41
+RateLimit-Policy: 600;w=60
+X-Request-Id: 3f9c2a7b81d04e65
+```
+
+Sınır aşılınca `429 too_many_requests`, `Retry-After` başlığı ve gövdede `retry_after` (saniye) döner. Başlıklar [IETF RateLimit taslağına](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) uyar. Sayaçlar `CACHE_DIR/rl` altında küçük dosyalarda tutulur; Redis gibi ek bir servis gerekmez. Cloudflare arkasında gerçek IP için Apache'de `mod_remoteip` (`CF-Connecting-IP`) açık olmalı.
+
+**İstek günlüğü** `CACHE_DIR/logs/requests-YYYY-AA-GG.jsonl` dosyalarına (UTC) her istek için bir satır yazar:
+
+```json
+{"t":"2026-12-29T10:11:12.345Z","id":"3f9c2a7b81d04e65","m":"GET","p":"/api/v1/zones/{id}","s":200,"ms":12.4,"ip":"203.0.113.0/24","a":"key:k3x9q2m7","rl":false}
+```
+
+- **Kişisel veri en aza indirilir:** IP ağ önekine kısaltılır (IPv4 /24, IPv6 /48). Sorgu dizgesi, çerez, gövde ve tarayıcı kimliği yazılmaz. Yol, yönlendiricinin eşleştirdiği kalıptır (`/s/{token}`); eşleşmeyen yollarda sayılar ve uzun parçalar gizlenir. Paylaşım belirteci ve API anahtarı günlüğe düşmez, anahtarlı istekte yalnız anahtarın görünen öneki (`key:k3x9q2m7`) yazılır.
+- **Saklama:** `REQUEST_LOG_DAYS` (14) günden eski dosyalar kendiliğinden silinir. Dosyalar `0640`, dizin `0750` izniyle açılır. `REQUEST_LOG=false` günlüğü kapatır; `REQUEST_LOG_DIR` yerini değiştirir. Günlük yazılamazsa istek etkilenmez.
+- **Özet:** `php bin/istekler` bugünün özetini verir: durum sınıfları, en çok çağrılan uçlar (p50/p95 süre, 5xx), en çok istek yapanlar ve sınıra takılanlar. `php bin/istekler --son 60` son bir saati, `php bin/istekler --id 3f9c…` tek bir isteği gösterir.
+
 ### Geri al / yinele
 
 Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").
@@ -379,6 +408,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 - **Sahiplik:** okuma ve yazma koşulları tek yerde (`Auth\Access`) üretilir; bkz. [Bölge sahipliği](#bölge-sahipliği).
 - **Paylaşım bağlantıları:** imzalı, süreli ve iptal edilebilir; bkz. [Salt okunur paylaşım bağlantısı](#salt-okunur-paylaşım-bağlantısı).
 - **API anahtarları:** yalnız özeti saklanır, kapsamlıdır, anahtarla hesap işlemi yapılamaz; bkz. [API anahtarları](#api-anahtarları).
+- **Hız sınırı:** veritabanından önce IP tavanı, sonra anahtar, hesap ya da IP başına genel sınır; bkz. [Hız sınırı ve istek günlüğü](#hız-sınırı-ve-istek-günlüğü).
 
 ## Yapı
 

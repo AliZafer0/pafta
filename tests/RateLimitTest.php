@@ -34,6 +34,26 @@ final class RateLimitTest extends TestCase
         self::assertNull(RateLimit::hit('baska', 3, 60, '1.1.1.1'), 'başka kova etkilenmez');
     }
 
+    public function testTakeKalanHakkiVeSifirlanmayiVerir(): void
+    {
+        $r = RateLimit::take('kalan', 3, 60, '1.1.1.1');
+        self::assertSame([true, 2, 1], [$r['allowed'], $r['remaining'], $r['count']]);
+        self::assertGreaterThan(0, $r['reset']);
+        self::assertLessThanOrEqual(60, $r['reset']);
+        RateLimit::take('kalan', 3, 60, '1.1.1.1');
+        RateLimit::take('kalan', 3, 60, '1.1.1.1');
+        $r = RateLimit::take('kalan', 3, 60, '1.1.1.1');
+        self::assertSame([false, 0, 4], [$r['allowed'], $r['remaining'], $r['count']]);
+    }
+
+    public function testSayacYazilamazsaEngellemez(): void
+    {
+        $_ENV['CACHE_DIR'] = '/proc/yazilamaz-' . bin2hex(random_bytes(2));
+        for ($i = 0; $i < 5; $i++) {
+            self::assertTrue(RateLimit::take('x', 1, 60, '1.1.1.1')['allowed']);
+        }
+    }
+
     public function testCostCountsAsSeveralHits(): void
     {
         self::assertNull(RateLimit::hit('bedel', 10, 60, '1.1.1.1', 7));

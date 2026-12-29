@@ -33,7 +33,16 @@ trait ApiSunucusu
             'MAX_ZONES' => (string) static::MAX_ZONES,
             'CACHE_DIR' => self::$cache,
             'PATH' => (string) getenv('PATH'),
+            // Hız sınırı testleri dışında genel sınırlar testleri etkilemesin.
+            'RATE_LIMIT_IP' => '100000',
+            'RATE_LIMIT_ANON' => '100000',
+            'RATE_LIMIT_USER' => '100000',
+            'RATE_LIMIT_KEY' => '100000',
         ];
+        // Kullanan sınıf ek ortam değişkenleri verebilir (ör. düşük hız sınırları).
+        if (defined(static::class . '::ENV')) {
+            $env = static::ENV + $env;
+        }
         $root = dirname(__DIR__, 2);
         self::$server = proc_open(
             [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$root/public", "$root/public/index.php"],
@@ -112,7 +121,7 @@ trait ApiSunucusu
      * Çerezli istek.
      *
      * @param array<string, string> $headers
-     * @return array{status: int, json: mixed, cookie: string|null, setCookie: string|null}
+     * @return array{status: int, json: mixed, cookie: string|null, setCookie: string|null, headers: array<string, string>}
      */
     private static function istek(string $method, string $path, mixed $body = null, ?string $cookie = null, array $headers = []): array
     {
@@ -135,6 +144,11 @@ trait ApiSunucusu
         preg_match('#^HTTP/\S+ (\d{3})#', $http_response_header[0] ?? '', $m);
         $set = null;
         $value = null;
+        $all = [];
+        foreach (array_slice($http_response_header, 1) as $h) {
+            [$k, $v] = array_map('trim', explode(':', $h, 2)) + [1 => ''];
+            $all[strtolower($k)] = $v;
+        }
         foreach ($http_response_header as $h) {
             if (stripos($h, 'Set-Cookie: pafta_oturum=') === 0) {
                 $set = substr($h, 12);
@@ -142,6 +156,6 @@ trait ApiSunucusu
                 $value = $c[1];
             }
         }
-        return ['status' => (int) ($m[1] ?? 0), 'json' => json_decode((string) $raw, true), 'cookie' => $value, 'setCookie' => $set];
+        return ['status' => (int) ($m[1] ?? 0), 'json' => json_decode((string) $raw, true), 'cookie' => $value, 'setCookie' => $set, 'headers' => $all];
     }
 }

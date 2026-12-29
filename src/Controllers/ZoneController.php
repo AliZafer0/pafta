@@ -40,6 +40,8 @@ final class ZoneController
     private const TOUCH_M2 = 0.5;
     /** Aynı IP'den dakikada en çok bu kadar yazma (ekleme, güncelleme, silme). */
     private const WRITES_PER_MINUTE = 60;
+    /** Toplu silmede dakikada silinebilecek kayıt (istenen kimlik) sayısı. */
+    private const RECORDS_DELETED_PER_MINUTE = 500;
 
     private PDO $pdo;
     private Access $access;
@@ -552,6 +554,11 @@ final class ZoneController
         )));
         if ($ids === [] || count($ids) > 100) {
             Json::error(400, 'invalid_ids', '1–100 arası geçerli kimlik gerekli');
+            return;
+        }
+        // İstek başına yazma hakkına ek olarak kayıt başına sayılır: tek istekte 100 kayıt silinebilir,
+        // ama dakikada RECORDS_DELETED_PER_MINUTE'ten fazlası silinemez.
+        if (!RateLimit::allow('delete-records', self::RECORDS_DELETED_PER_MINUTE, 60, count($ids))) {
             return;
         }
 
