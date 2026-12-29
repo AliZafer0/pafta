@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Pafta\Auth\Auth;
 use Pafta\Config;
 use Pafta\Controllers\AuthController;
+use Pafta\Controllers\DocsController;
 use Pafta\Controllers\ExportController;
 use Pafta\Controllers\HomeController;
 use Pafta\Controllers\ImportController;
@@ -29,6 +30,7 @@ RequestLog::start($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?
 $router = new Router();
 
 $router->get('/', [HomeController::class, 'index']);
+$router->get('/belgeler', [DocsController::class, 'page']);
 
 $router->get('/api/v1/zones', [ZoneController::class, 'index']);
 // export, {id}'den önce: yoksa "export" kimlik sanılır.

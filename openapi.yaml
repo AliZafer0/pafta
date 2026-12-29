@@ -24,6 +24,8 @@ info:
 
     **Başka sitelerden istek:** Yazma uçları yalnız JSON gövde alır. `Origin` başlığı siteyle uyuşmayan ya da
     `Sec-Fetch-Site: cross-site` taşıyan yazma istekleri `403 cross_origin` alır. API CORS izni vermez.
+
+    **Belge:** Okunur hâli `/belgeler` (örnek istekler ve deneme), makinenin okuyacağı hâli `/openapi.json`.
   license:
     name: MIT
     identifier: MIT
@@ -611,6 +613,20 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Hata' }
         '429': { $ref: '#/components/responses/CokIstek' }
+
+  /belgeler:
+    get:
+      tags: [Sayfalar]
+      operationId: belgeSayfasi
+      summary: API belgeleri
+      description: Bu belgeden üretilen okunur sayfa; her işlem için curl ve fetch örnekleri, GET uçlarında "Dene". Belgenin JSON hâli `/openapi.json`.
+      security: [{}]
+      responses:
+        '200':
+          description: HTML sayfa.
+          content:
+            text/html:
+              schema: { type: string }
 
   /s/{token}:
     parameters:

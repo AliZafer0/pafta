@@ -43,6 +43,14 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 
 Bütün uçların makine tarafından okunur tanımı [`openapi.yaml`](openapi.yaml) dosyasındadır (OpenAPI 3.1): yollar, parametreler, gövdeler, yanıt şemaları, hata kodları, kimlik doğrulama yolları ve örnekler. Swagger UI, Redoc, Postman ya da istemci üreticileri doğrudan okur.
 
+**Belge sayfası:** [`/belgeler`](https://pafta.execore.cloud/belgeler) bu tanımdan üretilir. İşlemler etiketlere göre sıralanır; her birinde açıklama, parametreler, gövde alanları, yanıt kodları ve kimlik gereksinimi yazılıdır. Her işlem için curl ve fetch örneği vardır. curl örneği sunucu adresi, örnek gövde ve gerekiyorsa `Authorization: Bearer pft_…` ile yazılır. GET uçlarında **Dene** formu isteği aynı siteye tarayıcının oturumuyla gönderir. Formda durum, süre, kalan istek sayısı ve `X-Request-Id` görünür. Sayfa sunucuda oluşturulur, betik olmadan da okunur. Dış kitaplık kullanılmaz; belgeden gelen her metin kaçışlanır, açıklamalardaki Markdown yalnız kod, kalın, liste ve `https:` bağlantısı olarak çevrilir.
+
+Sayfa ve istemciler [`public/openapi.json`](public/openapi.json)'u okur (`/openapi.json`). Bu dosya `openapi.yaml`'dan üretilir ve kaynağın SHA-256 özetini taşır. YAML değişip JSON yeniden üretilmezse `tests/BelgeSayfasiTest.php` düşer:
+
+```bash
+python3 bin/openapi-json   # PyYAML gerekir (Debian: python3-yaml)
+```
+
 - **Kodla aynı kalır:** [`tests/OpenApiTest.php`](tests/OpenApiTest.php) `public/index.php`'deki her rotanın belgede, belgedeki her ucun rotada olduğunu, koddaki her hata kodunun (`Json::error`) belgede anıldığını, `operationId`'lerin benzersiz ve iç bağlantıların (`$ref`) çözülebilir olduğunu denetler. Yeni uç eklenip belgelenmezse test düşer.
 - **Şemaya uygun:** Belge [openapi-spec-validator](https://github.com/python-openapi/openapi-spec-validator) ile doğrulandı. Ayrıca gerçek bir sunucuya 49 istek (ekleme, liste, `bbox`, nokta, kesişim, örtüşme reddi, paylaşım, anahtarlar, içe aktarma, hatalar) gönderilip yanıtlar [openapi-core](https://github.com/python-openapi/openapi-core) ile belgeye karşı denetlendi. JSON yanıtların hepsi uydu; dosya indirmeleri (GeoJSON, KML, CSV) bu araçla denetlenemiyor.
 
@@ -424,7 +432,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 
 ```text
 pafta/
-├─ openapi.yaml       API tanımı (OpenAPI 3.1)
+├─ openapi.yaml       API tanımı (OpenAPI 3.1); public/openapi.json ondan üretilir, /belgeler onu gösterir
 ├─ public/            web kökü: index.php (ön denetleyici), assets/css, assets/js, assets/fonts
 ├─ src/               Pafta\ ad alanı
 │  ├─ Config.php      ortam değişkenleri ve .env
