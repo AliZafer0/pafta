@@ -1,0 +1,1340 @@
+openapi: 3.1.0
+info:
+  title: Pafta API
+  version: 1.0.0
+  summary: Harita üzerinde bölge (çokgen) saklama, sorgulama ve paylaşma.
+  description: |
+    Pafta'nın HTTP API'si. Bütün yanıtlar JSON'dur (dışa aktarma ve sayfalar hariç). Koordinatlar WGS 84
+    boylam-enlem sırasıyla yazılır (GeoJSON gibi). Alanlar metrekare, uzunluklar metredir.
+
+    **Kimlik:** Üç yol var, hepsi isteğe bağlı.
+    - Tarayıcıda oturum çerezi (`pafta_oturum`), `POST /api/v1/auth/login` ile alınır.
+    - API anahtarı: `Authorization: Bearer pft_…` ya da `X-Api-Key: pft_…`. Anahtarlı istekte çerez yok sayılır.
+    - Hiçbiri: girişsiz istek yalnız ortak ve herkese açık bölgeleri görür.
+
+    **Hatalar:** `{"error": "kod", "message": "kullanıcıya gösterilebilir Türkçe ileti"}`. Doğrulama hatası
+    `422 validation_failed` ve `details` ile döner. Görülmeyen bölge her zaman `404`'tür; var olup olmadığı
+    anlaşılmaz.
+
+    Beklenmeyen bir sunucu hatası `500 server_error` döner; ayrıntı yalnız sunucu günlüğüne yazılır.
+
+    **Hız sınırı:** Her yanıt `RateLimit-*` başlıklarını ve `X-Request-Id`'yi taşır. Sınır aşılınca
+    `429 too_many_requests`, `Retry-After` ve gövdede `retry_after` döner. Uç başına ek sınırlar
+    açıklamalarda yazılı.
+
+    **Başka sitelerden istek:** Yazma uçları yalnız JSON gövde alır. `Origin` başlığı siteyle uyuşmayan ya da
+    `Sec-Fetch-Site: cross-site` taşıyan yazma istekleri `403 cross_origin` alır. API CORS izni vermez.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: Pafta
+    url: https://github.com/AliZafer0/pafta
+servers:
+  - url: https://pafta.execore.cloud
+    description: İnceleme sitesi (demo verisi her gün 04:00'te sıfırlanır)
+  - url: http://localhost:8000
+    description: Yerel geliştirme (`php -S localhost:8000 -t public`)
+security:
+  - {}
+  - oturum: []
+  - anahtar: []
+  - anahtarBasligi: []
+tags:
+  - name: Bölgeler
+    description: Ekleme, okuma, güncelleme, silme.
+  - name: Sorgular
+    description: Görünen alan, nokta ve kesişim sorguları.
+  - name: İçe ve dışa aktarma
+    description: GeoJSON, KML ve CSV.
+  - name: Paylaşım
+    description: Salt okunur, süreli, imzalı paylaşım bağlantıları.
+  - name: Hesap
+    description: Kayıt, giriş, çıkış.
+  - name: API anahtarları
+    description: Betikler için kapsamlı anahtarlar (yalnız oturumla yönetilir).
+  - name: Arama
+    description: Adres ve yer arama.
+  - name: Sayfalar
+    description: HTML sayfaları (API değil).
+
+paths:
+  /:
+    get:
+      tags: [Sayfalar]
+      operationId: anaSayfa
+      summary: Harita arayüzü
+      security: [{}]
+      responses:
+        '200':
+          description: Uygulamanın HTML sayfası.
+          content:
+            text/html:
+              schema: { type: string }
+
+  /api/v1/zones:
+    get:
+      tags: [Bölgeler, Sorgular]
+      operationId: bolgeleriListele
+      summary: Bölgeleri listele ya da sorgula
+      description: |
+        Sorgu parametrelerine göre altı ayrı biçim döner. Öncelik sırası: `bbox` → `point` → `extent` →
+        `revision` → `with=geometry` → sayfalı liste.
+
+        - **Sayfalı liste** (öntanımlı): `page`, `limit` (1–100, öntanımlı 10), `q`, `owner=me`. Geometri yok.
+        - **Görünen alan** (`bbox`): sınır kutusu bu alanla kesişen bölgeler, geometrisiyle, büyükten küçüğe.
+          `limit` en çok 1000, öntanımlı 500. `batı > doğu` olan kutu 180. meridyeni aşar.
+        - **Nokta** (`point`): noktayı içeren bölgeler, en içteki önce. `limit` en çok 200, öntanımlı 50.
+          Geometri yalnız `with=geometry` ile gelir. Kenarın tam üstündeki nokta `edge: true` taşır.
+        - **Kapsam** (`extent=1`): bütün görülebilen bölgeleri kapsayan kutu ve sayı.
+        - **Sürüm** (`revision=1`): her ekleme, güncelleme ve silmede bir artan sayaç.
+        - **Eski biçim** (`with=geometry`): geometrisiyle en yeni 1000 bölge.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          description: Biçime göre üst sınır değişir (liste 100, bbox 1000, nokta 200).
+          schema: { type: integer, minimum: 1 }
+        - name: q
+          in: query
+          description: Adında bu metin geçenler (en çok 100 karakter, büyük/küçük harfe duyarsız).
+          schema: { type: string, maxLength: 100 }
+        - name: owner
+          in: query
+          description: '`me`: yalnız kendi bölgelerim (girişsizse boş liste).'
+          schema: { type: string, enum: [me] }
+        - name: bbox
+          in: query
+          description: 'batı,güney,doğu,kuzey (ondalık; `1e1`, `0x10`, `NaN` geçmez).'
+          schema: { type: string, pattern: '^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$' }
+          example: 30.5,36.8,30.8,36.95
+        - name: point
+          in: query
+          description: boylam,enlem
+          schema: { type: string }
+          example: 30.7008,36.8871
+        - name: with
+          in: query
+          schema: { type: string, enum: [geometry] }
+        - name: extent
+          in: query
+          schema: { type: string, enum: ['1'] }
+        - name: revision
+          in: query
+          schema: { type: string, enum: ['1'] }
+      responses:
+        '200':
+          description: Parametrelere göre biçimlerden biri.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/SayfaliListe'
+                  - $ref: '#/components/schemas/GorunenAlan'
+                  - $ref: '#/components/schemas/NoktaSonucu'
+                  - $ref: '#/components/schemas/Kapsam'
+                  - $ref: '#/components/schemas/Surum'
+                  - $ref: '#/components/schemas/GeometriliListe'
+              examples:
+                liste:
+                  summary: Sayfalı liste
+                  value:
+                    items: [{ id: 12, name: Kaleiçi, area_m2: 351204.8, created_at: '2026-12-25 04:00:00', updated_at: '2026-12-25 04:00:00', ownership: common, public: true, editable: true }]
+                    page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+                surum:
+                  summary: Sürüm
+                  value: { revision: 41 }
+        '400':
+          description: Geçersiz `bbox` (`invalid_bbox`) ya da `point` (`invalid_point`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '401': { $ref: '#/components/responses/GecersizAnahtar' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+    post:
+      tags: [Bölgeler]
+      operationId: bolgeEkle
+      summary: Yeni bölge
+      description: |
+        Girişliyken eklenen bölge sahibinin özel bölgesidir; girişsiz eklenen ortaktır (`ANONYMOUS_WRITES=false`
+        ise girişsiz ekleme `401`). `on_overlap: reject` verilirse başka bir bölgeyle 0,5 m²'den büyük
+        ortak alanı olan geometri kaydedilmez (`409 overlap`). IP başına dakikada 60 yazma.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BolgeGirdisi' }
+            example:
+              name: Havalimanı
+              geometry: { type: Polygon, coordinates: [[[30.786, 36.923], [30.776, 36.882], [30.818, 36.874], [30.786, 36.923]]] }
+              tags: [ulaşım]
+              style: { fill: '#1e3a8a', stroke: '#5b9cff', weight: 2, fillOpacity: 0.25, dashArray: '6 6' }
+              on_overlap: reject
+      responses:
+        '201':
+          description: Eklenen bölge.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bolge' }
+        '400': { $ref: '#/components/responses/GecersizGovde' }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '409': { $ref: '#/components/responses/Ortusme' }
+        '415': { $ref: '#/components/responses/YanlisTur' }
+        '422': { $ref: '#/components/responses/Dogrulama' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+        '507':
+          description: '`MAX_ZONES` sınırı dolu (`zone_limit_reached`).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+    delete:
+      tags: [Bölgeler]
+      operationId: bolgeleriSil
+      summary: Toplu silme (en çok 100)
+      description: Yetki olmayan ya da görülmeyen kimlikler `skipped` olarak döner. Silinen bölge sayısı ayrıca dakikada 500 ile sınırlı.
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          description: Virgülle ayrılmış 1–100 kimlik.
+          schema: { type: string, pattern: '^[0-9]+(,[0-9]+)*$' }
+          example: 1,2,3
+      responses:
+        '200':
+          description: Silinen ve atlanan kimlikler.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, deleted, skipped]
+                properties:
+                  ok: { const: true }
+                  deleted: { type: array, items: { type: integer } }
+                  skipped: { type: array, items: { type: integer } }
+        '400':
+          description: Geçersiz kimlik listesi (`invalid_ids`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /api/v1/zones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/BolgeKimligi'
+    get:
+      tags: [Bölgeler]
+      operationId: bolgeGetir
+      summary: Tek bölge
+      responses:
+        '200':
+          description: Bölge, geometrisiyle.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bolge' }
+        '401': { $ref: '#/components/responses/GecersizAnahtar' }
+        '404': { $ref: '#/components/responses/Yok' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+    put:
+      tags: [Bölgeler]
+      operationId: bolgeGuncelle
+      summary: Bölgeyi güncelle (yalnız gönderilen alanlar)
+      description: Geometri gönderilmeyen güncellemede çakışma denetimi yapılmaz. `public` yalnız kendi bölgende verilebilir.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BolgeGuncelleme' }
+            example: { name: Kuzey tarla, style: { fill: '#2f7d32' } }
+      responses:
+        '200':
+          description: Güncellenmiş bölge.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bolge' }
+        '400': { $ref: '#/components/responses/GecersizGovde' }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '404': { $ref: '#/components/responses/Yok' }
+        '409': { $ref: '#/components/responses/Ortusme' }
+        '415': { $ref: '#/components/responses/YanlisTur' }
+        '422': { $ref: '#/components/responses/Dogrulama' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+    delete:
+      tags: [Bölgeler]
+      operationId: bolgeSil
+      summary: Bölgeyi sil
+      responses:
+        '200':
+          description: Silindi.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, deleted_id]
+                properties:
+                  ok: { const: true }
+                  deleted_id: { type: integer }
+        '400': { $ref: '#/components/responses/GecersizKimlik' }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '404': { $ref: '#/components/responses/Yok' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /api/v1/zones/{id}/intersections:
+    parameters:
+      - $ref: '#/components/parameters/BolgeKimligi'
+    get:
+      tags: [Sorgular]
+      operationId: bolgeyleKesisenler
+      summary: Bu bölgeyle kesişen ya da ona değen bölgeler
+      responses:
+        '200':
+          description: Kesişenler, ortak alanı büyükten küçüğe; değenler sonda. En çok 200.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Kesisimler' }
+        '401': { $ref: '#/components/responses/GecersizAnahtar' }
+        '404': { $ref: '#/components/responses/Yok' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /api/v1/zones/intersections:
+    post:
+      tags: [Sorgular]
+      operationId: geometriyleKesisenler
+      summary: Kaydedilmemiş bir geometriyle kesişenler
+      description: Okuma sorgusudur; yalnız okuma kapsamlı anahtarla da çağrılabilir. IP başına dakikada 120.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [geometry]
+              properties:
+                geometry: { $ref: '#/components/schemas/Cokgen' }
+                exclude:
+                  type: integer
+                  minimum: 1
+                  description: Sonuçtan çıkarılacak bölge (düzenlenen bölgenin kendisi).
+            example:
+              geometry: { type: Polygon, coordinates: [[[30.70, 36.88], [30.71, 36.88], [30.71, 36.89], [30.70, 36.89], [30.70, 36.88]]] }
+      responses:
+        '200':
+          description: Kesişenler.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Kesisimler' }
+        '400': { $ref: '#/components/responses/GecersizGovde' }
+        '415': { $ref: '#/components/responses/YanlisTur' }
+        '422': { $ref: '#/components/responses/Dogrulama' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /api/v1/zones/import:
+    post:
+      tags: [İçe ve dışa aktarma]
+      operationId: iceAktar
+      summary: GeoJSON ya da KML dosyasından toplu ekleme
+      description: |
+        Gövde belgenin kendisidir. GeoJSON: FeatureCollection, Feature ya da çıplak Polygon/MultiPolygon. KML:
+        her `Placemark` bir nesne; `DOCTYPE`/`ENTITY` içeren belge reddedilir, KMZ desteklenmez.
+        Sınırlar: gövde 2 MB, 500 nesne, dosyada 50 000 nokta, bölge başına 10 000 nokta. IP başına dakikada 10
+        istek ve on dakikada 1000 bölge. Toplu yazma tek işlemdir: ya hepsi ya hiçbiri.
+      parameters:
+        - name: dry_run
+          in: query
+          description: '`1`: yalnız denetle, hiçbir şey yazma.'
+          schema: { type: string, enum: ['0', '1'], default: '0' }
+        - name: on_error
+          in: query
+          description: '`reject`: tek geçersiz nesne varsa hiçbir şey yazılmaz. `skip`: geçerliler yazılır.'
+          schema: { type: string, enum: [reject, skip], default: reject }
+      requestBody:
+        required: true
+        content:
+          application/geo+json:
+            schema: { type: object, description: GeoJSON belgesi }
+          application/json:
+            schema: { type: object }
+          application/vnd.google-earth.kml+xml:
+            schema: { type: string, description: KML belgesi }
+      responses:
+        '200':
+          description: Deneme sonucu (`dry_run=1`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dry_run, would_import, zones, report]
+                properties:
+                  dry_run: { const: true }
+                  would_import: { type: integer }
+                  zones:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index: { type: integer }
+                        name: { type: string }
+                        area_m2: { type: number }
+                  report: { $ref: '#/components/schemas/AktarmaRaporu' }
+                  geojson: { type: object, description: Yalnız KML'de, çevrilmiş belge. }
+        '201':
+          description: Yazılan bölgeler.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [imported, zones, report]
+                properties:
+                  imported: { type: integer }
+                  zones:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index: { type: integer }
+                        id: { type: integer }
+                        name: { type: string }
+                        area_m2: { type: number }
+                  report: { $ref: '#/components/schemas/AktarmaRaporu' }
+        '400':
+          description: Bozuk gövde ya da parametre (`invalid_json`, `invalid_kml`, `invalid_parameter`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '413':
+          description: Gövde sınırı aşıldı (`payload_too_large`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '415': { $ref: '#/components/responses/YanlisTur' }
+        '422':
+          description: |
+            `import_invalid` (geçersiz nesneler var, hiçbir şey yazılmadı), `nothing_to_import`,
+            `invalid_geojson` ya da `invalid_kml` (dosyanın tamamı okunamadı). İlk ikisi `report` taşır.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Hata'
+                  - type: object
+                    properties:
+                      report: { $ref: '#/components/schemas/AktarmaRaporu' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+        '503':
+          description: Sunucu meşgul (`busy`), `Retry-After` ile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '507':
+          description: '`zone_limit_reached`; `remaining` kalan yer.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Hata'
+                  - type: object
+                    properties:
+                      remaining: { type: integer }
+
+  /api/v1/zones/export:
+    get:
+      tags: [İçe ve dışa aktarma]
+      operationId: disaAktar
+      summary: GeoJSON, KML ya da CSV alan raporu indir
+      description: Süzgeçler birlikte verilebilir; hiçbiri yoksa bütün görülebilen bölgeler. Bir dosyada en çok 5000 bölge.
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [geojson, kml, csv], default: geojson }
+        - name: excel
+          in: query
+          description: '`1`: CSV Türkçe Excel biçiminde (noktalı virgül, virgül ondalık, BOM).'
+          schema: { type: string, enum: ['0', '1'] }
+        - name: ids
+          in: query
+          description: En çok 1000 kimlik.
+          schema: { type: string, pattern: '^[0-9]+(,[0-9]+)*$' }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: bbox
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 'Dosya (`Content-Disposition: attachment`).'
+          headers:
+            X-Pafta-Count:
+              description: Dosyadaki bölge sayısı.
+              schema: { type: integer }
+            X-Pafta-Truncated:
+              description: '`1`: 5000 sınırına takıldı.'
+              schema: { type: string }
+            X-Pafta-Total-Area-M2:
+              description: Yalnız CSV'de, toplam alan.
+              schema: { type: number }
+          content:
+            application/geo+json:
+              schema: { $ref: '#/components/schemas/FeatureCollection' }
+            application/vnd.google-earth.kml+xml:
+              schema: { type: string }
+            text/csv:
+              schema: { type: string }
+        '400':
+          description: '`invalid_parameter`, `invalid_ids` ya da `invalid_bbox`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '401': { $ref: '#/components/responses/GecersizAnahtar' }
+        '404': { $ref: '#/components/responses/Yok' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /api/v1/zones/{id}/share:
+    parameters:
+      - $ref: '#/components/parameters/BolgeKimligi'
+    get:
+      tags: [Paylaşım]
+      operationId: paylasimDurumu
+      summary: Bölgenin etkin paylaşımı var mı?
+      responses:
+        '200':
+          description: Durum.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active, created_at]
+                properties:
+                  active: { type: boolean }
+                  created_at: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '404': { $ref: '#/components/responses/Yok' }
+    post:
+      tags: [Paylaşım]
+      operationId: paylasimUret
+      summary: Salt okunur paylaşım bağlantısı üret
+      description: Yalnız kendi bölgen. IP başına dakikada 20 üretme/iptal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: { type: integer, enum: [1, 7, 30, 90, 365] }
+            example: { days: 30 }
+      responses:
+        '201':
+          description: Bağlantı. Belirteç saklanmaz; kaybedilirse yenisi üretilir.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, url, expires_at, days]
+                properties:
+                  token: { type: string }
+                  url: { type: string, example: /s/eyJ6Ijo… }
+                  expires_at: { type: string, format: date-time }
+                  days: { type: integer }
+        '400': { $ref: '#/components/responses/GecersizGovde' }
+        '500':
+          description: Paylaşım kaydedilemedi (`server_error`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '404': { $ref: '#/components/responses/Yok' }
+        '422': { $ref: '#/components/responses/Dogrulama' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+    delete:
+      tags: [Paylaşım]
+      operationId: paylasimIptal
+      summary: Bölgenin bütün paylaşım bağlantılarını iptal et
+      responses:
+        '200':
+          description: İptal edildi mi (zaten yoksa `false`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked]
+                properties:
+                  revoked: { type: boolean }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/YazmaYasak' }
+        '404': { $ref: '#/components/responses/Yok' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /api/v1/shared/{token}:
+    parameters:
+      - $ref: '#/components/parameters/PaylasimBelirteci'
+    get:
+      tags: [Paylaşım]
+      operationId: paylasilanBolge
+      summary: Paylaşılan bölge
+      description: 'Sahiplik alanları olmadan; `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. IP başına dakikada 120.'
+      security: [{}]
+      responses:
+        '200':
+          description: Bölge ve paylaşım bilgisi.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BolgeGovdesi'
+                  - type: object
+                    required: [shared]
+                    properties:
+                      shared_by: { type: string, description: Paylaşanın kullanıcı adı. }
+                      shared:
+                        type: object
+                        properties:
+                          expires_at: { type: string, format: date-time }
+                          read_only: { const: true }
+        '404':
+          description: Kurcalanmış, süresi dolmuş, iptal edilmiş ya da silinmiş (`share_not_found`, hepsinde aynı).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /s/{token}:
+    parameters:
+      - $ref: '#/components/parameters/PaylasimBelirteci'
+    get:
+      tags: [Sayfalar]
+      operationId: paylasimSayfasi
+      summary: Paylaşım sayfası
+      security: [{}]
+      responses:
+        '200':
+          description: Tek bölgeyi gösteren HTML sayfa.
+          content:
+            text/html:
+              schema: { type: string }
+        '404':
+          description: Geçersiz bağlantı sayfası.
+          content:
+            text/html:
+              schema: { type: string }
+
+  /api/v1/places:
+    get:
+      tags: [Arama]
+      operationId: yerAra
+      summary: Adres / yer arama
+      description: Öntanımlı sağlayıcı OpenStreetMap Nominatim; sonuçlar 1 gün önbellekte. IP başına dakikada 20.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 200 }
+          example: Kaleiçi Antalya
+        - name: provider
+          in: query
+          schema: { type: string, enum: [osm, google] }
+      responses:
+        '200':
+          description: En çok 10 sonuç.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, count, provider]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        address: { type: string }
+                        lat: { type: [number, 'null'] }
+                        lng: { type: [number, 'null'] }
+                        place_id: { type: [string, 'null'] }
+                        provider: { type: string, enum: [osm, google] }
+                  count: { type: integer }
+                  provider: { type: string, enum: [osm, google] }
+        '400':
+          description: '`invalid_query` (3–200 karakter) ya da `google_not_configured`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+        '502':
+          description: Arama hizmeti yanıt vermedi (`upstream_failure`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+
+  /api/v1/auth/me:
+    get:
+      tags: [Hesap]
+      operationId: ben
+      summary: Oturumdaki kullanıcı
+      description: 'Oturum yoksa `{"user": null}` (hata değil). Anahtarla çağrılınca `api_key` de döner.'
+      responses:
+        '200':
+          description: Kullanıcı.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user:
+                    oneOf:
+                      - $ref: '#/components/schemas/Kullanici'
+                      - type: 'null'
+                  api_key:
+                    type: object
+                    properties:
+                      hint: { type: string, example: pft_k3x9q2m7_… }
+                      scope: { type: string, enum: [read, write] }
+        '401': { $ref: '#/components/responses/GecersizAnahtar' }
+
+  /api/v1/auth/register:
+    post:
+      tags: [Hesap]
+      operationId: kayitOl
+      summary: Hesap aç (oturum da açılır)
+      description: IP başına saatte 5 kayıt. Anahtarla çağrılamaz (`403 session_required`).
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GirisBilgisi' }
+      responses:
+        '201':
+          description: Hesap açıldı; `Set-Cookie` ile oturum.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/Kullanici' }
+        '400': { $ref: '#/components/responses/GecersizGovde' }
+        '403':
+          description: Kayıt kapalı (`registration_closed`) ya da anahtarla çağrıldı (`session_required`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '409':
+          description: Ad alınmış (`username_taken`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '422': { $ref: '#/components/responses/Dogrulama' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+        '507':
+          description: Hesap sınırı dolu (`user_limit_reached`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Hesap]
+      operationId: girisYap
+      summary: Giriş
+      description: IP başına dakikada 10. Art arda 10 yanlış parola hesabı 15 dakika kilitler.
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GirisBilgisi' }
+      responses:
+        '200':
+          description: Giriş yapıldı; `Set-Cookie` ile oturum.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/Kullanici' }
+        '400': { $ref: '#/components/responses/GecersizGovde' }
+        '401':
+          description: Ad ya da parola yanlış (`invalid_credentials`; ad kayıtlı mı anlaşılmaz).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '403':
+          description: Anahtarla çağrıldı (`session_required`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '429':
+          description: Çok deneme (`too_many_requests`) ya da hesap kilitli (`account_locked`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Hesap]
+      operationId: cikisYap
+      summary: Çıkış
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                everywhere: { type: boolean, description: Bütün cihazlardaki oturumları kapat. }
+      responses:
+        '200':
+          description: Çıkıldı.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, closed_sessions]
+                properties:
+                  user: { type: 'null' }
+                  closed_sessions: { type: integer }
+        '403':
+          description: Anahtarla çağrıldı (`session_required`) ya da başka siteden (`cross_origin`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+
+  /api/v1/keys:
+    get:
+      tags: [API anahtarları]
+      operationId: anahtarlariListele
+      summary: Anahtarlarım
+      security: [{ oturum: [] }]
+      responses:
+        '200':
+          description: Anahtarlar (anahtarın kendisi yok, yalnız ipucu).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys, limit]
+                properties:
+                  keys: { type: array, items: { $ref: '#/components/schemas/Anahtar' } }
+                  limit: { type: integer, example: 10 }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/OturumGerekli' }
+    post:
+      tags: [API anahtarları]
+      operationId: anahtarUret
+      summary: Anahtar üret
+      description: Anahtar (`key`) yalnız bu yanıtta görünür. Kullanıcı başına 10 anahtar, dakikada 10 üretme.
+      security: [{ oturum: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, default: Anahtar }
+                scope: { type: string, enum: [read, write], default: write }
+                days:
+                  description: Süre; `null` süresiz.
+                  oneOf:
+                    - { type: integer, enum: [30, 90, 365] }
+                    - { type: 'null' }
+                  default: 90
+            example: { name: Yedekleme betiği, scope: read, days: 365 }
+      responses:
+        '201':
+          description: Üretilen anahtar.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Anahtar'
+                  - type: object
+                    required: [key]
+                    properties:
+                      key: { type: string, example: pft_k3x9q2m7_… }
+        '400': { $ref: '#/components/responses/GecersizGovde' }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/OturumGerekli' }
+        '409':
+          description: Anahtar sınırı dolu (`key_limit_reached`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hata' }
+        '422': { $ref: '#/components/responses/Dogrulama' }
+        '429': { $ref: '#/components/responses/CokIstek' }
+
+  /api/v1/keys/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    delete:
+      tags: [API anahtarları]
+      operationId: anahtarSil
+      summary: Anahtarı hemen geçersiz kıl
+      security: [{ oturum: [] }]
+      responses:
+        '200':
+          description: Silindi.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { const: true }
+        '401': { $ref: '#/components/responses/GirisGerekli' }
+        '403': { $ref: '#/components/responses/OturumGerekli' }
+        '404': { $ref: '#/components/responses/Yok' }
+
+components:
+  securitySchemes:
+    oturum:
+      type: apiKey
+      in: cookie
+      name: pafta_oturum
+      description: Girişte verilen oturum çerezi (HttpOnly, SameSite=Lax).
+    anahtar:
+      type: http
+      scheme: bearer
+      description: 'API anahtarı: `Authorization: Bearer pft_…`. Kapsam `read` ise yalnız okuma.'
+    anahtarBasligi:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Aynı anahtar, başka başlıkla.
+
+  parameters:
+    BolgeKimligi:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    PaylasimBelirteci:
+      name: token
+      in: path
+      required: true
+      description: İmzalı belirteç (base64url).
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]+$' }
+
+  headers:
+    RetryAfter:
+      description: Kaç saniye sonra yeniden denenebilir.
+      schema: { type: integer }
+
+  responses:
+    GecersizGovde:
+      description: Gövde JSON nesnesi değil (`invalid_json`, `invalid_body`, `bad_request`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    GecersizKimlik:
+      description: Geçersiz kimlik (`invalid_id`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    GecersizAnahtar:
+      description: 'Yanlış, silinmiş ya da süresi geçmiş anahtar (`invalid_api_key`, `WWW-Authenticate: Bearer`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    GirisGerekli:
+      description: Giriş gerekli (`login_required`) ya da geçersiz anahtar (`invalid_api_key`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    YazmaYasak:
+      description: |
+        `forbidden` (başkasının bölgesi), `read_only_key` (okuma anahtarıyla yazma) ya da `cross_origin`
+        (başka siteden yazma isteği).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    OturumGerekli:
+      description: Bu iş anahtarla yapılamaz (`session_required`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    Yok:
+      description: Bulunamadı ya da görülemiyor (`not_found`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    YanlisTur:
+      description: İçerik türü yanlış (`unsupported_media_type`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+    Dogrulama:
+      description: Doğrulama hatası (`validation_failed`), `details` ile.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Hata' }
+          example: { error: validation_failed, details: ['name: 1–190 karakter olmalı', 'geometry: kenarlar kesişiyor'] }
+    Ortusme:
+      description: '`on_overlap: reject` verildi ve geometri başka bölgelerle örtüşüyor (`overlap`).'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Hata'
+              - type: object
+                required: [blocking, intersections]
+                properties:
+                  blocking: { type: array, items: { type: integer } }
+                  intersections: { $ref: '#/components/schemas/Kesisimler' }
+    CokIstek:
+      description: Hız sınırı aşıldı (`too_many_requests`).
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Hata'
+              - type: object
+                properties:
+                  retry_after: { type: integer }
+
+  schemas:
+    Hata:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: Program için sabit kod., example: validation_failed }
+        message: { type: string, description: Kullanıcıya gösterilebilir Türkçe ileti. }
+        details:
+          description: Doğrulama ayrıntıları (dizi ya da alan → ileti).
+          oneOf:
+            - { type: array, items: { type: string } }
+            - { type: object, additionalProperties: { type: string } }
+
+    Konum:
+      type: array
+      description: '[boylam, enlem]'
+      minItems: 2
+      maxItems: 3
+      items: { type: number }
+    Polygon:
+      type: object
+      required: [type, coordinates]
+      properties:
+        type: { const: Polygon }
+        coordinates:
+          type: array
+          description: Halkalar; ilki dış sınır, kalanı delik. Her halka kapalı ve en az 4 noktalı.
+          items:
+            type: array
+            minItems: 4
+            items: { $ref: '#/components/schemas/Konum' }
+    MultiPolygon:
+      type: object
+      required: [type, coordinates]
+      properties:
+        type: { const: MultiPolygon }
+        coordinates:
+          type: array
+          items:
+            type: array
+            items:
+              type: array
+              minItems: 4
+              items: { $ref: '#/components/schemas/Konum' }
+    Cokgen:
+      description: Yalnız Polygon ya da MultiPolygon; kendini kesmeyen kenarlar, toplam en çok 10 000 nokta.
+      oneOf:
+        - $ref: '#/components/schemas/Polygon'
+        - $ref: '#/components/schemas/MultiPolygon'
+    Point:
+      type: object
+      required: [type, coordinates]
+      properties:
+        type: { const: Point }
+        coordinates: { $ref: '#/components/schemas/Konum' }
+
+    Stil:
+      type: [object, 'null']
+      additionalProperties: false
+      properties:
+        fill: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        stroke: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        weight: { type: number, minimum: 1, maximum: 8 }
+        fillOpacity: { type: number, minimum: 0, maximum: 1 }
+        opacity: { type: number, minimum: 0, maximum: 1 }
+        dashArray: { type: string, enum: ['6 6', '2 8', '12 6 2 6'] }
+    Meta:
+      type: [object, 'null']
+      description: |
+        Serbest JSON nesnesi, en çok 8 KB. İki alanın biçimi denetlenir:
+        `shape` (daire: `{"type": "circle", "center": [boylam, enlem], "radius_m": r}`, geometriyle tutarlı
+        olmalı) ve `buffer` (tampon ya da koridor bilgisi).
+      properties:
+        shape:
+          type: object
+          properties:
+            type: { const: circle }
+            center: { $ref: '#/components/schemas/Konum' }
+            radius_m: { type: number, exclusiveMinimum: 0, maximum: 1000000 }
+        buffer:
+          type: object
+          properties:
+            source: { type: string, enum: [zone, line] }
+            distance_m: { type: number, minimum: -100000, maximum: 100000 }
+            ring: { type: boolean }
+            of: { type: integer }
+            of_name: { type: string }
+            line: { type: array, minItems: 2, maxItems: 300, items: { $ref: '#/components/schemas/Konum' } }
+
+    Sahiplik:
+      type: object
+      properties:
+        ownership:
+          type: string
+          enum: [mine, common, other]
+          description: '`mine` benim, `common` ortak, `other` başkasının açık bölgesi.'
+        public: { type: boolean }
+        editable: { type: boolean, description: Bu isteği yapan değiştirebilir mi. }
+        owner_name: { type: string, description: Yalnız başkasının açık bölgesinde. }
+
+    BolgeOzeti:
+      allOf:
+        - type: object
+          required: [id, name, area_m2, created_at, updated_at]
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            area_m2: { type: [number, 'null'] }
+            created_at: { type: string, example: '2026-12-25 04:00:00', description: UTC }
+            updated_at: { type: string }
+        - $ref: '#/components/schemas/Sahiplik'
+
+    BolgeGovdesi:
+      type: object
+      required: [id, name, geometry]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        geometry: { $ref: '#/components/schemas/Cokgen' }
+        bbox: { $ref: '#/components/schemas/Polygon', description: Sınır kutusu (veritabanında hesaplanır). }
+        centroid: { $ref: '#/components/schemas/Point' }
+        area_m2: { type: [number, 'null'], description: Küresel alan, metrekare. }
+        tags: { type: [array, 'null'], items: { type: string } }
+        style: { $ref: '#/components/schemas/Stil' }
+        meta: { $ref: '#/components/schemas/Meta' }
+        created_at: { type: string }
+        updated_at: { type: string }
+
+    Bolge:
+      allOf:
+        - $ref: '#/components/schemas/BolgeGovdesi'
+        - $ref: '#/components/schemas/Sahiplik'
+
+    BolgeGirdisi:
+      type: object
+      required: [geometry]
+      properties:
+        name: { type: string, maxLength: 190, description: Boşsa `Bölge-XXXX` üretilir. }
+        geometry: { $ref: '#/components/schemas/Cokgen' }
+        area_m2: { type: number, minimum: 0, description: 'Alan (m²); arayüz Turf.js ile hesaplayıp gönderir. Verilmezse boş (null) kalır; içe aktarmada sunucu hesaplar.' }
+        tags: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 40 } }
+        style: { $ref: '#/components/schemas/Stil' }
+        meta: { $ref: '#/components/schemas/Meta' }
+        public: { type: boolean, description: Yalnız girişliyken; özel bölgeyi herkese açar. }
+        on_overlap: { type: string, enum: [allow, reject], default: allow }
+        allow_overlap_with: { type: array, items: { type: integer }, description: Bu bölgelerle örtüşmeye izin ver. }
+
+    BolgeGuncelleme:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, maxLength: 190 }
+        geometry: { $ref: '#/components/schemas/Cokgen' }
+        area_m2: { type: number, minimum: 0 }
+        tags: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 40 } }
+        style: { $ref: '#/components/schemas/Stil' }
+        meta: { $ref: '#/components/schemas/Meta' }
+        public: { type: boolean }
+        on_overlap: { type: string, enum: [allow, reject], default: allow }
+        allow_overlap_with: { type: array, items: { type: integer } }
+
+    SayfaliListe:
+      type: object
+      required: [items, page, per_page, total, last_page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/BolgeOzeti' } }
+        page: { type: integer }
+        per_page: { type: integer }
+        total: { type: integer }
+        last_page: { type: integer }
+    GorunenAlan:
+      type: object
+      required: [items, count, truncated, bbox, revision]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Bolge' } }
+        count: { type: integer }
+        truncated: { type: boolean, description: Sınıra takıldı; yakınlaştır. }
+        bbox:
+          type: array
+          description: Sorgulanan kutular (180. meridyeni aşan kutu ikiye bölünür).
+          items: { type: array, minItems: 4, maxItems: 4, items: { type: number } }
+        revision: { type: integer }
+    NoktaSonucu:
+      type: object
+      required: [point, items, count, truncated, revision]
+      properties:
+        point: { $ref: '#/components/schemas/Konum' }
+        items:
+          type: array
+          items:
+            allOf:
+              - type: object
+                required: [edge]
+                properties:
+                  edge: { type: boolean, description: Nokta kenarın tam üstünde. }
+                  bbox: { $ref: '#/components/schemas/Polygon' }
+                  style: { $ref: '#/components/schemas/Stil' }
+              - $ref: '#/components/schemas/BolgeOzeti'
+        count: { type: integer }
+        truncated: { type: boolean }
+        revision: { type: integer }
+    Kapsam:
+      type: object
+      required: [count, bbox]
+      properties:
+        count: { type: integer }
+        bbox:
+          type: [array, 'null']
+          description: '[batı, güney, doğu, kuzey]; bölge yoksa null.'
+          items: { type: number }
+    Surum:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: integer }
+    GeometriliListe:
+      type: object
+      required: [items, count]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Bolge' } }
+        count: { type: integer }
+
+    Kesisimler:
+      type: object
+      required: [area_m2, items, count, overlapping, truncated]
+      properties:
+        area_m2: { type: number, description: Sorulan geometrinin alanı. }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              area_m2: { type: number }
+              style: { $ref: '#/components/schemas/Stil' }
+              kind:
+                type: string
+                enum: [overlap, touch]
+                description: 0,5 m²'den büyük ortak alan örtüşme, altı değmedir.
+              relation:
+                type: [string, 'null']
+                enum: [inside, covers, null]
+              overlap_m2: { type: number }
+              share_of_query: { type: number, minimum: 0, maximum: 1 }
+              share_of_zone: { type: number, minimum: 0, maximum: 1 }
+              overlap:
+                oneOf:
+                  - $ref: '#/components/schemas/Cokgen'
+                  - type: 'null'
+        count: { type: integer }
+        overlapping: { type: integer }
+        truncated: { type: boolean }
+
+    AktarmaRaporu:
+      type: object
+      properties:
+        total: { type: integer }
+        valid: { type: integer }
+        invalid: { type: integer }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              name: { type: [string, 'null'] }
+              errors: { type: array, items: { type: string } }
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              message: { type: string }
+        warning_count: { type: integer }
+
+    FeatureCollection:
+      type: object
+      required: [type, features]
+      properties:
+        type: { const: FeatureCollection }
+        features:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { const: Feature }
+              id: { type: integer }
+              geometry: { $ref: '#/components/schemas/Cokgen' }
+              properties: { type: object }
+
+    Kullanici:
+      type: object
+      required: [id, username, created_at]
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        created_at: { type: string }
+    GirisBilgisi:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9]([._-]?[a-zA-Z0-9])*$'
+          description: Küçük harfe çevrilir; yalnız İngilizce harf, rakam ve tek tek `.` `_` `-`.
+        password:
+          type: string
+          minLength: 10
+          description: En az 10 karakter, en çok 1024 bayt; yaygın parolalar reddedilir.
+    Anahtar:
+      type: object
+      required: [id, name, hint, scope, created_at, last_used_at, expires_at, expired]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        hint: { type: string, example: pft_k3x9q2m7_… }
+        scope: { type: string, enum: [read, write] }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+        expired: { type: boolean }

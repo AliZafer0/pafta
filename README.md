@@ -41,6 +41,16 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 
 ### API
 
+Bütün uçların makine tarafından okunur tanımı [`openapi.yaml`](openapi.yaml) dosyasındadır (OpenAPI 3.1): yollar, parametreler, gövdeler, yanıt şemaları, hata kodları, kimlik doğrulama yolları ve örnekler. Swagger UI, Redoc, Postman ya da istemci üreticileri doğrudan okur.
+
+- **Kodla aynı kalır:** [`tests/OpenApiTest.php`](tests/OpenApiTest.php) `public/index.php`'deki her rotanın belgede, belgedeki her ucun rotada olduğunu, koddaki her hata kodunun (`Json::error`) belgede anıldığını, `operationId`'lerin benzersiz ve iç bağlantıların (`$ref`) çözülebilir olduğunu denetler. Yeni uç eklenip belgelenmezse test düşer.
+- **Şemaya uygun:** Belge [openapi-spec-validator](https://github.com/python-openapi/openapi-spec-validator) ile doğrulandı. Ayrıca gerçek bir sunucuya 49 istek (ekleme, liste, `bbox`, nokta, kesişim, örtüşme reddi, paylaşım, anahtarlar, içe aktarma, hatalar) gönderilip yanıtlar [openapi-core](https://github.com/python-openapi/openapi-core) ile belgeye karşı denetlendi. JSON yanıtların hepsi uydu; dosya indirmeleri (GeoJSON, KML, CSV) bu araçla denetlenemiyor.
+
+```bash
+python3 -m venv /tmp/oav && /tmp/oav/bin/pip install openapi-spec-validator
+/tmp/oav/bin/openapi-spec-validator openapi.yaml
+```
+
 Bütün yanıtlar JSON'dur. Hatalar `{"error": "...", "message": "..."}` biçimindedir; doğrulama hataları `422` ile `details` dizisi döner. Aynı IP'den dakikada en çok 60 yazma ve 20 adres araması yapılabilir; aşılınca `429` ve `Retry-After` döner.
 
 | Yöntem | Yol | Açıklama |
@@ -414,6 +424,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 
 ```text
 pafta/
+├─ openapi.yaml       API tanımı (OpenAPI 3.1)
 ├─ public/            web kökü: index.php (ön denetleyici), assets/css, assets/js, assets/fonts
 ├─ src/               Pafta\ ad alanı
 │  ├─ Config.php      ortam değişkenleri ve .env
