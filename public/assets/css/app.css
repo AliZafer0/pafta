@@ -439,6 +439,25 @@ kbd { font: 600 12px var(--dar); padding: 2px 6px; border: 1px solid var(--cizgi
 .hesap-goster { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 4px; font-size: 13px; color: var(--soluk); cursor: pointer; }
 .hesap-cikis { flex-wrap: wrap; }
 @media (forced-colors: active) { .hesap-kip button[aria-pressed='true'] { outline: 2px solid Highlight; } }
+dialog.hesap:has(#hesap-icerde:not([hidden])) { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+.anahtarlar { margin: 14px 0 4px; padding-top: 12px; border-top: 1px solid var(--cizgi); }
+.anahtarlar h3 { margin: 0 0 4px; font: 600 16px var(--dar); }
+.anahtarlar code { font-size: 12px; }
+.anahtar-liste { list-style: none; margin: 8px 0; padding: 0; }
+.anahtar-liste li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--cizgi); }
+.anahtar-liste .ad { font-weight: 600; overflow-wrap: anywhere; }
+.anahtar-liste .bilgi { grid-column: 1; font-size: 12.5px; color: var(--soluk); }
+.anahtar-liste .bilgi code { color: var(--murekkep); }
+.anahtar-liste .bitmis { color: var(--tehlike); font-weight: 600; }
+.anahtar-liste button { grid-column: 2; grid-row: 1 / span 2; height: 32px; padding: 0 10px; border: 1px solid var(--cizgi-koyu); border-radius: 4px; background: #fff; color: var(--tehlike); font: 500 13px var(--dar); cursor: pointer; }
+.anahtar-yeni { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin-top: 8px; }
+.anahtar-yeni label { font-size: 13px; color: var(--soluk); }
+.anahtar-yeni input, .anahtar-yeni select { height: 34px; min-width: 0; }
+.anahtar-yeni button { grid-column: 2; justify-self: start; height: 34px; padding: 0 12px; }
+.anahtar-sonuc { margin-top: 10px; padding: 10px; border: 1px solid var(--cizgi-koyu); border-radius: 4px; background: #fffbe8; }
+.anahtar-sonuc p { font-size: 13px; }
+.anahtar-kopya { display: flex; gap: 6px; }
+.anahtar-kopya input { flex: 1; min-width: 0; height: 34px; font: 12px ui-monospace, monospace; }
 
 /* Sahiplik */
 .sahiplik { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 4px 0 10px; padding: 7px 10px; border: 1px solid var(--cizgi); border-radius: 4px; background: #fff; font-size: 13px; }

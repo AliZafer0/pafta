@@ -87,6 +87,24 @@ CREATE TABLE IF NOT EXISTS `zone_shares` (
   CONSTRAINT `fk_zone_shares_zone` FOREIGN KEY (`zone_id`) REFERENCES `zones` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- API anahtarları: betiklerin ve öteki uygulamaların oturumsuz erişimi. Anahtarın kendisi saklanmaz, SHA-256 özeti
+-- tutulur; `prefix` anahtarın görünen, arama için kullanılan başıdır. Kullanıcı silinince anahtarları da gider.
+CREATE TABLE IF NOT EXISTS `api_keys` (
+  `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id`      BIGINT UNSIGNED NOT NULL,
+  `name`         VARCHAR(60) NOT NULL,
+  `prefix`       CHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `key_hash`     BINARY(32) NOT NULL,
+  `scope`        ENUM('read','write') NOT NULL DEFAULT 'write',
+  `created_at`   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_used_at` TIMESTAMP NULL DEFAULT NULL,
+  `expires_at`   TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_api_keys_prefix` (`prefix`),
+  KEY `idx_api_keys_user` (`user_id`),
+  CONSTRAINT `fk_api_keys_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- geometry_json → geometry_geom, sınır kutusu ve merkez
 DROP TRIGGER IF EXISTS `trg_zones_bi`;
 DROP TRIGGER IF EXISTS `trg_zones_bu`;

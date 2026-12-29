@@ -253,6 +253,31 @@ Kendi bölgeni, özel olsa bile, hesabı olmayan birine bir bağlantıyla göste
 - **Sır:** `SHARE_SECRET` (en az 32 karakter) verilirse o kullanılır. Verilmezse ilk paylaşımda `CACHE_DIR/share-secret` dosyası 32 rastgele baytla, `0600` izniyle oluşturulur. Sırrı değiştirmek bütün bağlantıları birden geçersiz kılar.
 - **Hız sınırı:** üretme/iptal IP başına dakikada 20, görüntüleme 120 istek.
 
+### API anahtarları
+
+Betiklerden ve başka uygulamalardan bölgelerine oturum çerezi olmadan erişmek için. **Giriş** → **API anahtarları** bölümünde ad, kapsam ve süre seç → **Anahtar üret**. Anahtar yalnız o anda bir kez görünür; pencere kapanınca bir daha gösterilmez.
+
+```bash
+curl -H "Authorization: Bearer pft_k3x9q2m7_…" https://pafta.execore.cloud/api/v1/zones?owner=me
+curl -H "X-Api-Key: pft_k3x9q2m7_…" -H "Content-Type: application/json" \
+     -d '{"name":"Tarla","geometry":{"type":"Polygon","coordinates":[[[30,37],[30.01,37],[30.01,37.01],[30,37]]]}}' \
+     https://pafta.execore.cloud/api/v1/zones
+```
+
+| Uç (yalnız oturumla) | Ne yapar |
+|---|---|
+| `GET /api/v1/keys` | anahtarların: ad, `hint` (`pft_k3x9q2m7_…`), kapsam, üretilme, son kullanım, bitiş → `{"keys", "limit"}` |
+| `POST /api/v1/keys` `{"name", "scope": "read"/"write", "days": 30/90/365/null}` | `201`; anahtarın kendisi (`key`) yalnız bu yanıtta |
+| `DELETE /api/v1/keys/{id}` | anahtarı hemen geçersiz kılar |
+
+- **Kimlik:** anahtarlı istek, anahtarın sahibi giriş yapmış gibi işlenir: aynı sahiplik kuralları, anahtarla eklenen bölge sahibinin özel bölgesi olur. `GET /api/v1/auth/me` anahtarla da çalışır ve `api_key` (`hint`, `scope`) döner.
+- **Kapsam:** `write` bölge ekler, değiştirir, siler, paylaşır. `read` yalnız `GET` (ve okuma sorgusu olan `POST /api/v1/zones/intersections`); öteki yazma istekleri `403 read_only_key`.
+- **Hesap işlemleri anahtarla yapılmaz:** anahtar üretme ve silme, giriş, çıkış `403 session_required`. Sızan bir anahtar yeni anahtar üretemez, oturumları kapatamaz; silinince her şey biter. Yol yüzde kodlarıyla yazılsa da (`/api/v1/%6Beys`) yönlendiricinin gördüğü yol denetlenir.
+- **Geçersiz anahtar oturuma düşmez:** istekte anahtar varsa çerez yok sayılır. Yanlış, silinmiş ya da süresi geçmiş anahtar `401 invalid_api_key` (`WWW-Authenticate: Bearer`) alır. IP başına dakikada 30 geçersiz denemeden sonra `429`. `Authorization: Basic …` gibi başka şemalar anahtar sayılmaz.
+- **Saklama:** anahtar `pft_` + 8 karakterlik önek + 32 rastgele bayt (base64url). Veritabanında (`api_keys`) yalnız anahtarın SHA-256 özeti ve önek durur. Arama önekle yapılır, özet sabit sürede karşılaştırılır. Son kullanım en çok 5 dakikada bir yazılır. Kullanıcı silinince anahtarları da gider.
+- **Sınırlar:** kullanıcı başına 10 anahtar (`409 key_limit_reached`), dakikada 10 üretme. Ad 1–60 karakter, denetim karakteri olmadan.
+- **Tarayıcıdan kullanma:** API CORS izni vermez; başka bir sitedeki betik `Authorization` başlıklı istek gönderemez. Anahtarı yalnız sunucuda ya da kendi betiklerinde tut.
+
 ### Geri al / yinele
 
 Araç çubuğundaki iki düğme ya da <kbd>Ctrl</kbd> + <kbd>Z</kbd> (geri al), <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> ve <kbd>Ctrl</kbd> + <kbd>Y</kbd> (yinele); macOS'ta <kbd>Cmd</kbd>. Düğmenin ipucu sıradaki adımı söyler ("Geri al: renk").
@@ -353,6 +378,7 @@ curl -OJ 'https://pafta.execore.cloud/api/v1/zones/export?format=kml&bbox=30.5,3
 - **Hesaplar:** yukarıdaki [Hesaplar](#hesaplar) bölümüne bak: Argon2id, yalnız özeti saklanan oturum belirteci, HttpOnly/SameSite çerez, hesap kilidi ve hız sınırı.
 - **Sahiplik:** okuma ve yazma koşulları tek yerde (`Auth\Access`) üretilir; bkz. [Bölge sahipliği](#bölge-sahipliği).
 - **Paylaşım bağlantıları:** imzalı, süreli ve iptal edilebilir; bkz. [Salt okunur paylaşım bağlantısı](#salt-okunur-paylaşım-bağlantısı).
+- **API anahtarları:** yalnız özeti saklanır, kapsamlıdır, anahtarla hesap işlemi yapılamaz; bkz. [API anahtarları](#api-anahtarları).
 
 ## Yapı
 
@@ -365,7 +391,7 @@ pafta/
 │  ├─ Http/           JSON yanıt, gövde okuma, IP başına hız sınırı, kaynak denetimi
 │  ├─ Geo/            küresel alan ve çevre, çokgen geçerliliği (kesişme), kutu ve nokta ayrıştırma
 │  ├─ Zones/          doğrulama, GeoJSON/KML içe aktarma, dışa aktarma ve CSV alan raporu, kilitli kayıt
-│  ├─ Auth/           hesaplar, oturum, okuma/yazma yetkisi (Access)
+│  ├─ Auth/           hesaplar, oturum, API anahtarları, okuma/yazma yetkisi (Access)
 │  ├─ Share/          imzalı paylaşım belirteci
 │  └─ Controllers/    Home, Zone, Import, Export, Place, Auth, Share
 ├─ views/             home.php arayüz, paylasim.php salt okunur paylaşım sayfası

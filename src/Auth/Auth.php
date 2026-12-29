@@ -6,22 +6,39 @@ namespace Pafta\Auth;
 
 use Pafta\Config;
 use Pafta\Database;
+use Pafta\Http\Json;
+use Pafta\Http\RateLimit;
 
 /**
- * İsteğin oturumu: çerezi okur, yazar, siler. Çerez HttpOnly ve SameSite=Lax; HTTPS'te (doğrudan ya da
+ * İsteğin kimliği: oturum çerezi ya da API anahtarı. Çerez HttpOnly ve SameSite=Lax; HTTPS'te (doğrudan ya da
  * Cloudflare gibi bir vekilin arkasında) Secure olur. COOKIE_SECURE=1/0 ile zorlanabilir.
+ *
+ * İstekte API anahtarı varsa (`Authorization: Bearer pft_…` ya da `X-Api-Key: pft_…`) yalnız anahtara bakılır;
+ * çerez yok sayılır. Geçersiz anahtar oturuma düşmez, `gate()` isteği 401 ile geri çevirir.
  */
 final class Auth
 {
     public const COOKIE = 'pafta_oturum';
 
+    /** Geçersiz anahtar denemesi sınırı (IP başına, dakikada). */
+    private const KEY_FAILURES_PER_MINUTE = 30;
+
     /** @var array{id: int, username: string, created_at: string}|null|false  false: henüz bakılmadı */
     private static array|null|false $user = false;
+
+    /** @var array{id: int, scope: string, prefix: string}|null */
+    private static ?array $key = null;
 
     /** @return array{id: int, username: string, created_at: string}|null */
     public static function user(): ?array
     {
         if (self::$user === false) {
+            $apiKey = self::apiKeyFromRequest($_SERVER);
+            if ($apiKey !== null) {
+                $r = (new ApiKeys(Database::connection()))->verify($apiKey);
+                self::$key = $r['key'] ?? null;
+                return self::$user = $r['user'] ?? null;
+            }
             $token = self::token();
             if ($token === null) {
                 return self::$user = null;
@@ -33,6 +50,65 @@ final class Auth
             }
         }
         return self::$user;
+    }
+
+    /** İstek API anahtarıyla mı geldi; geldiyse anahtarın kimliği ve kapsamı. @return array{id: int, scope: string, prefix: string}|null */
+    public static function apiKey(): ?array
+    {
+        self::user();
+        return self::$key;
+    }
+
+    /**
+     * İstekteki API anahtarı. `Authorization: Bearer …` öncelikli; başka bir şema (ör. önündeki vekilin Basic
+     * kimliği) anahtar sayılmaz. Başlık var ama anahtar boşsa boş dizge döner (gate() bunu da geri çevirir).
+     *
+     * @param array<string, mixed> $server
+     */
+    public static function apiKeyFromRequest(array $server): ?string
+    {
+        $auth = (string) ($server['HTTP_AUTHORIZATION'] ?? $server['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        if (preg_match('/^Bearer(?:\s+(\S*))?\s*$/iD', $auth, $m)) {
+            return $m[1] ?? '';
+        }
+        if (isset($server['HTTP_X_API_KEY'])) {
+            return trim((string) $server['HTTP_X_API_KEY']);
+        }
+        return null;
+    }
+
+    /**
+     * Yönlendirmeden önce çağrılır. Anahtarlı istekte: anahtar geçersizse 401, yalnız okuma anahtarıyla yazma
+     * isteğiyse 403 `read_only_key` (kesişim sorgusu POST olsa da okumadır), hesap uçlarına (`/api/v1/auth`,
+     * `/api/v1/keys`; `GET /api/v1/auth/me` dışında) gidiyorsa 403 `session_required`. Yanıt gönderildiyse false döner.
+     */
+    public static function gate(string $method, string $path): bool
+    {
+        if (self::apiKeyFromRequest($_SERVER) === null) {
+            return true;
+        }
+        if (self::user() === null) {
+            $retry = RateLimit::hit('api_key_fail', self::KEY_FAILURES_PER_MINUTE, 60, (string) ($_SERVER['REMOTE_ADDR'] ?? 'yok'));
+            if ($retry !== null) {
+                header('Retry-After: ' . $retry);
+                Json::error(429, 'too_many_requests', "Çok fazla geçersiz anahtar denemesi; {$retry} saniye sonra yeniden dene.");
+                return false;
+            }
+            header('WWW-Authenticate: Bearer realm="pafta", error="invalid_token"');
+            Json::error(401, 'invalid_api_key', 'API anahtarı geçersiz, silinmiş ya da süresi dolmuş.');
+            return false;
+        }
+        $method = strtoupper($method);
+        if (preg_match('#^/api/v1/(auth|keys)(/|$)#', $path) && !($path === '/api/v1/auth/me' && in_array($method, ['GET', 'HEAD'], true))) {
+            Json::error(403, 'session_required', 'Hesap işlemleri API anahtarıyla yapılamaz; tarayıcıdan giriş yap.');
+            return false;
+        }
+        $readOnlyPost = $method === 'POST' && $path === '/api/v1/zones/intersections';
+        if (self::$key !== null && self::$key['scope'] === 'read' && !in_array($method, ['GET', 'HEAD'], true) && !$readOnlyPost) {
+            Json::error(403, 'read_only_key', 'Bu API anahtarı yalnız okuma içindir.');
+            return false;
+        }
+        return true;
     }
 
     public static function token(): ?string
@@ -72,6 +148,7 @@ final class Auth
     public static function forget(): void
     {
         self::$user = false;
+        self::$key = null;
     }
 
     /** @param array<string, mixed> $server */

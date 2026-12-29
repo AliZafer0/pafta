@@ -247,6 +247,26 @@ $asset = static function (string $path): string {
     <div id="hesap-icerde" hidden>
       <h2>Hesap</h2>
       <p><b id="hesap-kim"></b> olarak giriş yaptın.</p>
+      <section class="anahtarlar" aria-labelledby="anahtar-baslik">
+        <h3 id="anahtar-baslik">API anahtarları</h3>
+        <p class="alan-not">Betiklerden ve başka uygulamalardan bölgelerine erişmek için. İsteğe <code>Authorization: Bearer pft_…</code> başlığıyla ekle.</p>
+        <ul id="anahtar-liste" class="anahtar-liste" aria-live="polite"></ul>
+        <p id="anahtar-bos" class="alan-not" hidden>Henüz anahtarın yok.</p>
+        <div class="anahtar-yeni">
+          <label for="anahtar-ad">Ad</label>
+          <input id="anahtar-ad" maxlength="60" placeholder="ör. yedekleme betiği" autocomplete="off">
+          <label for="anahtar-kapsam">Kapsam</label>
+          <select id="anahtar-kapsam"><option value="write">Okuma ve yazma</option><option value="read">Yalnız okuma</option></select>
+          <label for="anahtar-sure">Süre</label>
+          <select id="anahtar-sure"><option value="30">30 gün</option><option value="90" selected>90 gün</option><option value="365">1 yıl</option><option value="">Süresiz</option></select>
+          <button type="button" id="anahtar-uret">Anahtar üret</button>
+        </div>
+        <div id="anahtar-yeni-sonuc" class="anahtar-sonuc" hidden>
+          <p><b>Anahtar yalnız şimdi görünür.</b> Kopyalayıp güvenli bir yere koy; kaybedersen silip yenisini üret.</p>
+          <div class="anahtar-kopya"><input id="anahtar-deger" readonly spellcheck="false" aria-label="Yeni API anahtarı"><button type="button" id="anahtar-kopyala">Kopyala</button></div>
+        </div>
+        <p class="aktar-hata" id="anahtar-hata" role="alert" hidden></p>
+      </section>
       <p class="aktar-hata" id="hesap-cikis-hata" role="alert" hidden></p>
       <div class="pencere-dugme hesap-cikis">
         <button type="button" id="hesap-her-yerden" value="iptal">Bütün cihazlardan çık</button>

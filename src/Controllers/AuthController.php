@@ -40,7 +40,11 @@ final class AuthController
     /** GET /api/v1/auth/me — oturum yoksa `{"user": null}` (hata değil: sayfa her açılışta sorar). */
     public function me(): void
     {
-        Json::send(['user' => self::present(Auth::user())]);
+        $out = ['user' => self::present(Auth::user())];
+        if (($key = Auth::apiKey()) !== null) {
+            $out['api_key'] = ['hint' => 'pft_' . $key['prefix'] . '_…', 'scope' => $key['scope']];
+        }
+        Json::send($out);
     }
 
     /** POST /api/v1/auth/register {username, password} */

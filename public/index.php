@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use Pafta\Auth\Auth;
 use Pafta\Config;
 use Pafta\Controllers\AuthController;
 use Pafta\Controllers\ExportController;
 use Pafta\Controllers\HomeController;
 use Pafta\Controllers\ImportController;
+use Pafta\Controllers\KeyController;
 use Pafta\Controllers\PlaceController;
 use Pafta\Controllers\ShareController;
 use Pafta\Controllers\ZoneController;
@@ -49,4 +51,15 @@ $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
 $router->post('/api/v1/auth/login', [AuthController::class, 'login']);
 $router->post('/api/v1/auth/logout', [AuthController::class, 'logout']);
 
-$router->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
+$router->get('/api/v1/keys', [KeyController::class, 'index']);
+$router->post('/api/v1/keys', [KeyController::class, 'store']);
+$router->delete('/api/v1/keys/{id}', [KeyController::class, 'destroy']);
+
+// API anahtarlı istek: geçersiz anahtar, yalnız okuma anahtarıyla yazma ve anahtarla hesap işlemleri burada durur.
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+// Yol, yönlendiricinin eşleştirdiği biçimde (yüzde kodları çözülmüş) denetlenir.
+if (!Auth::gate($method, rawurldecode((string) (parse_url($uri, PHP_URL_PATH) ?: '/')))) {
+    return;
+}
+$router->dispatch($method, $uri);

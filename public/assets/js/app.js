@@ -2105,7 +2105,10 @@
       form.hidden = icerde;
       $('#hesap-icerde').hidden = !icerde;
       $('#hesap-cikis-hata').hidden = true;
-      if (icerde) $('#hesap-kim').textContent = kullanici.username;
+      if (icerde) {
+        $('#hesap-kim').textContent = kullanici.username;
+        anahtarlariYukle();
+      }
       else {
         parola.value = '';
         $('#hesap-goster').checked = false;
@@ -2165,6 +2168,97 @@
         el.hidden = false;
       }
     }
+
+    // ---------- API anahtarları ----------
+    const tarih = (iso) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+    function anahtarHata(m) {
+      const el = $('#anahtar-hata');
+      el.textContent = m || '';
+      el.hidden = !m;
+    }
+    async function anahtarlariYukle() {
+      anahtarHata('');
+      const liste = $('#anahtar-liste');
+      try {
+        const d = await api('/api/v1/keys');
+        liste.replaceChildren();
+        for (const k of d.keys) {
+          const li = document.createElement('li');
+          const ad = document.createElement('span');
+          ad.className = 'ad';
+          ad.textContent = k.name;
+          const bilgi = document.createElement('span');
+          bilgi.className = 'bilgi';
+          const kod = document.createElement('code');
+          kod.textContent = k.hint;
+          const parca = [k.scope === 'read' ? 'yalnız okuma' : 'okuma ve yazma', `${tarih(k.created_at)} üretildi`, k.last_used_at ? `son kullanım ${tarih(k.last_used_at)}` : 'hiç kullanılmadı'];
+          if (k.expires_at && !k.expired) parca.push(`${tarih(k.expires_at)} tarihinde biter`);
+          bilgi.append(kod, ' · ' + parca.join(' · '));
+          if (k.expired) {
+            const b = document.createElement('span');
+            b.className = 'bitmis';
+            b.textContent = ' · süresi doldu';
+            bilgi.append(b);
+          }
+          const sil = document.createElement('button');
+          sil.type = 'button';
+          sil.textContent = 'Sil';
+          sil.setAttribute('aria-label', `${k.name} anahtarını sil`);
+          sil.addEventListener('click', async () => {
+            if (!confirm(`"${k.name}" anahtarı silinsin mi? Bu anahtarı kullanan betikler hemen erişimini yitirir.`)) return;
+            try {
+              await api(`/api/v1/keys/${k.id}`, { method: 'DELETE' });
+              toast('Anahtar silindi.');
+              anahtarlariYukle();
+            } catch (err) {
+              anahtarHata(err.status ? err.message : 'Sunucuya ulaşılamadı; bağlantını denetle.');
+            }
+          });
+          li.append(ad, sil, bilgi);
+          liste.append(li);
+        }
+        $('#anahtar-bos').hidden = d.keys.length > 0;
+        $('#anahtar-uret').disabled = d.keys.length >= d.limit;
+        $('#anahtar-uret').title = d.keys.length >= d.limit ? `En çok ${d.limit} anahtar olabilir.` : '';
+      } catch (err) {
+        anahtarHata(err.status ? err.message : 'Anahtarlar yüklenemedi; bağlantını denetle.');
+      }
+    }
+    $('#anahtar-uret').addEventListener('click', async () => {
+      anahtarHata('');
+      const sure = $('#anahtar-sure').value;
+      const b = $('#anahtar-uret');
+      b.disabled = true;
+      try {
+        const d = await api('/api/v1/keys', {
+          method: 'POST',
+          body: JSON.stringify({ name: $('#anahtar-ad').value.trim() || 'Anahtar', scope: $('#anahtar-kapsam').value, days: sure === '' ? null : Number(sure) }),
+        });
+        $('#anahtar-deger').value = d.key;
+        $('#anahtar-yeni-sonuc').hidden = false;
+        $('#anahtar-ad').value = '';
+        $('#anahtar-deger').select();
+        await anahtarlariYukle();
+      } catch (err) {
+        anahtarHata(err.status ? err.message : 'Sunucuya ulaşılamadı; bağlantını denetle.');
+      } finally {
+        if (!$('#anahtar-uret').title) b.disabled = false;
+      }
+    });
+    $('#anahtar-kopyala').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText($('#anahtar-deger').value);
+        toast('Anahtar kopyalandı.');
+      } catch {
+        $('#anahtar-deger').select();
+        toast('Kopyalanamadı; anahtar seçili, elle kopyalayabilirsin.');
+      }
+    });
+    // Pencere kapanınca gösterilen anahtar silinir: bir daha görünmesin.
+    pencere.addEventListener('close', () => {
+      $('#anahtar-deger').value = '';
+      $('#anahtar-yeni-sonuc').hidden = true;
+    });
 
     $('#hesap-ac').addEventListener('click', ac);
     for (const b of pencere.querySelectorAll('[data-kip]')) b.addEventListener('click', () => { kipSec(b.dataset.kip); ad.focus(); });
