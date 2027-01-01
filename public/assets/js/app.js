@@ -790,11 +790,17 @@
     drawer.enable();
     setTool(kind);
     if (klavyeyle) klavyeKipi(true);
+    cizimEylem();
+    const dokunmatik = matchMedia('(pointer: coarse)').matches;
     hint(haritaEl.classList.contains('klavye') ? {
       cokgen: 'Haritayı oklarla kaydır, Boşluk nişangâha köşe koyar. Enter bitirir, Backspace son köşeyi siler, Esc vazgeçer.',
       daire: 'Nişangâhı merkeze getir, Boşluk; sonra kenara getir, Boşluk. Esc ile vazgeç.',
       koridor: `Boşluk çizginin noktalarını koyar, Enter bitirir. Koridor ${num(koridorGenislik)} m genişliğinde olur. Esc ile vazgeç.`,
-    }[kind] || 'Nişangâhı bir köşeye getir, Boşluk; karşı köşeye getir, Boşluk. Esc ile vazgeç.' : {
+    }[kind] || 'Nişangâhı bir köşeye getir, Boşluk; karşı köşeye getir, Boşluk. Esc ile vazgeç.' : dokunmatik ? {
+      cokgen: 'Köşelere dokun; Bitir ile tamamla.',
+      daire: 'Merkeze bas ve sürükle.',
+      koridor: `Çizginin noktalarına dokun, Bitir ile tamamla. Koridor ${num(koridorGenislik)} m genişliğinde olur.`,
+    }[kind] || 'Bir köşeden karşı köşeye sürükle.' : {
       cokgen: 'Köşeleri tıkla; bitirmek için ilk noktaya tıkla. Esc ile vazgeç.',
       daire: 'Merkeze bas ve sürükle; yarıçap imlecin yanında yazar. Esc ile vazgeç.',
       koridor: `Yolun, borunun ya da derenin çizgisini tıkla; bitirmek için son noktaya yeniden tıkla. Koridor ${num(koridorGenislik)} m genişliğinde olur, sonra değiştirebilirsin. Esc ile vazgeç.`,
@@ -811,7 +817,9 @@
     hint('');
     klavyeIlkSil();
     if (!olcum.aktif) haritaEl.classList.remove('klavye');
+    cizimEylem();
   });
+  map.on(L.Draw.Event.DRAWVERTEX, () => cizimEylem());
 
   // ---------- Klavyeyle çizim ----------
   // Fare yoksa noktalar haritanın ortasındaki nişangâha konur: oklar haritayı kaydırır (Leaflet), Boşluk nokta
@@ -834,7 +842,48 @@
     klavye.ilk = null;
     klavye.isaret?.remove();
     klavye.isaret = null;
+    cizimEylem();
   }
+
+  // Çizim eylem çubuğu: dokunmatik ekranda Enter, Backspace ve Esc yok. Çizim sürerken haritanın altında
+  // "Son noktayı sil", "Bitir" ve "Vazgeç" düğmeleri durur; klavyeyle çizimde de aynı işleri görür.
+  const eylemCubugu = $('#cizim-eylem');
+  const eylem = (ad) => eylemCubugu.querySelector(`[data-cizim="${ad}"]`);
+  function cizimEylem() {
+    if (!eylemCubugu) return;
+    eylemCubugu.hidden = !drawer;
+    if (!drawer) return;
+    const cok = cokNoktali();
+    const n = cok ? drawer._markers?.length || 0 : klavye.ilk ? 1 : 0;
+    eylem('sil').hidden = !cok && !haritaEl.classList.contains('klavye');
+    eylem('sil').disabled = n === 0;
+    eylem('bitir').hidden = !cok;
+    eylem('bitir').disabled = n < (drawer.type === 'polygon' ? 3 : 2);
+  }
+  // Leaflet.draw dikdörtgen ve daire çizerken belgedeki her touchstart'ı engeller (sürüklemeyle çizim için);
+  // o sırada dokunmadan click doğmaz. Araç şeridi ve eylem çubuğu dokunuşu işaretçi olayından alır.
+  for (const kap of [eylemCubugu, document.querySelector('.araclar')]) {
+    let basilan = null;
+    kap?.addEventListener('pointerdown', (e) => {
+      basilan = e.pointerType === 'touch' && drawer && !cokNoktali() ? e.target.closest('button') : null;
+    });
+    kap?.addEventListener('pointerup', (e) => {
+      const b = e.target.closest('button');
+      // detail: 1 → dokunuş; klavyeyle basılan düğme (detail 0) nişangâh kipini açar
+      if (basilan && b === basilan && !b.disabled) b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      basilan = null;
+    });
+  }
+  eylemCubugu?.addEventListener('click', (e) => {
+    const ad = e.target.closest('[data-cizim]')?.dataset.cizim;
+    if (ad === 'sil') sonNoktaSil();
+    else if (ad === 'bitir') cizimBitir();
+    else if (ad === 'vazgec') {
+      stopDraw();
+      $('.araclar button[tabindex="0"]')?.focus();
+    }
+    if (drawer && ad !== 'vazgec' && haritaEl.classList.contains('klavye')) haritaEl.focus({ preventScroll: true });
+  });
   // Fare haritada kıpırdayınca nişangâh kalkar; çizim fareyle sürer.
   haritaEl.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && haritaEl.classList.remove('klavye'), { passive: true });
 
@@ -859,6 +908,7 @@
     const daire = drawer.type === 'circle';
     if (!klavye.ilk) {
       klavye.ilk = p;
+      queueMicrotask(cizimEylem);
       klavye.isaret = L.circleMarker(p, { radius: 5, color: '#fff', weight: 2, fillColor: getComputedStyle(document.documentElement).getPropertyValue('--secim').trim() || '#b0306a', fillOpacity: 1, interactive: false }).addTo(map);
       return duyur(daire
         ? `Merkez: ${konumMetni(p)}. Nişangâhı daire kenarına getir, Boşluk.`
@@ -1090,6 +1140,11 @@
     return hedef;
   }
   aracDurak(araclar[0]);
+  // Dar ekranda şerit yataydır (CSS); ekran okuyucuya yönü bildir.
+  const darEkran = matchMedia('(max-width: 640px)');
+  const yonBildir = () => document.querySelector('.araclar').setAttribute('aria-orientation', darEkran.matches ? 'horizontal' : 'vertical');
+  darEkran.addEventListener('change', yonBildir);
+  yonBildir();
   document.querySelector('.araclar').addEventListener('focusin', (e) => e.target.matches('button') && aracDurak(e.target));
   document.querySelector('.araclar').addEventListener('keydown', (e) => {
     const acik = araclar.filter((b) => !b.disabled);

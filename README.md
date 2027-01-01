@@ -35,6 +35,7 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 - **Adres arama:** OpenStreetMap Nominatim (isteğe bağlı Google Places). Seçilen yerin hangi bölgenin içinde olduğu, değilse en yakın bölgeye uzaklığı gösterilir.
 - **81 il:** şehir seçince harita oraya gider.
 - **Klavye:** `F` bütün bölgeleri gösterir, `I` GeoJSON ya da KML içe aktarır, `Delete` seçili bölgeyi siler, `Esc` çizimi ya da seçimi bırakır.
+- **Telefonda:** araç şeridi haritanın altında yatay durur. Çizim sürerken **Son noktayı sil**, **Bitir** ve **Vazgeç** düğmeleri çıkar; dokunarak köşe koyup tek dokunuşla bitirilir.
 - **Fare olmadan:** çizim ve ölçüm klavyeyle de yapılır. Araç seçilince haritanın ortasında nişangâh çıkar; oklar haritayı kaydırır, `Boşluk` nokta koyar, `Enter` bitirir, `Backspace` son noktayı siler. Her adım ekran okuyucuya koordinatıyla duyurulur. Sayfa başındaki atlama bağlantıları haritaya ve bölge listesine götürür, araç şeridi tek sekme durağıdır (oklarla gezilir). axe-core denetiminde ana sayfa ve `/belgeler` 0 ihlal.
 
 > Canlı demo herkese açıktır: bölge çizip kaydedebilirsin, ama kayıtlar her gece örnek veriye sıfırlanır.

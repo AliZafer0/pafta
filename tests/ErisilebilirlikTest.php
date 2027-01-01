@@ -77,4 +77,25 @@ final class ErisilebilirlikTest extends TestCase
         self::assertMatchesRegularExpression('~requestAnimationFrame\(\(\) => \(haritaDuyuru\.textContent = m\)\)~', $js);
         self::assertDoesNotMatchRegularExpression('~haritaDuyuru\.innerHTML~', $js);
     }
+
+    public function testDokunmatikCizimEylemleriVeTelefonDuzeni(): void
+    {
+        $html = self::dosya('views/home.php');
+        self::assertMatchesRegularExpression('~<div class="cizim-eylem" id="cizim-eylem" role="group" aria-label="[^"]+" hidden>~', $html);
+        foreach (['sil', 'bitir', 'vazgec'] as $ad) {
+            self::assertMatchesRegularExpression('~<button type="button" data-cizim="' . $ad . '"[^>]*>[^<]+</button>~u', $html, "eylem: $ad");
+        }
+
+        $js = self::dosya('public/assets/js/app.js');
+        // Leaflet.draw dikdörtgen/daire çizerken touchstart'ı engeller; düğmeler işaretçi olayından da çalışmalı.
+        self::assertStringContainsString("kap?.addEventListener('pointerup'", $js);
+        self::assertStringContainsString("new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })", $js);
+        self::assertStringContainsString("map.on(L.Draw.Event.DRAWVERTEX, () => cizimEylem());", $js);
+        self::assertStringContainsString("matchMedia('(max-width: 640px)')", $js, 'dar ekranda aria-orientation yatay');
+
+        $css = self::dosya('public/assets/css/app.css');
+        self::assertMatchesRegularExpression('~@media \(max-width: 640px\) \{.*?\.araclar \{[^}]*grid-auto-flow: column~s', $css);
+        self::assertMatchesRegularExpression('~@media \(max-width: 640px\) \{.*?\.ipucu \{[^}]*white-space: normal~s', $css, 'ipucu telefonda taşmamalı');
+        self::assertMatchesRegularExpression('~\.cizim-eylem button \{[^}]*min-height: 40px~', $css);
+    }
 }

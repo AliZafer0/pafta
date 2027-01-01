@@ -91,6 +91,11 @@ $asset = static function (string $path): string {
         <button type="button" data-gecmis="ileri" aria-label="Yinele (Ctrl+Shift+Z)" title="Yinele (Ctrl+Shift+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-redo"/></svg></button>
       </div>
       <p class="ipucu" id="ipucu" role="status" aria-live="polite"></p>
+      <div class="cizim-eylem" id="cizim-eylem" role="group" aria-label="Çizim eylemleri" hidden>
+        <button type="button" data-cizim="sil">Son noktayı sil</button>
+        <button type="button" data-cizim="bitir" class="ana">Bitir</button>
+        <button type="button" data-cizim="vazgec">Vazgeç</button>
+      </div>
 
       <aside class="konum" id="konum" hidden aria-live="polite"></aside>
       <aside class="konum olcum" id="olcum" hidden aria-live="polite" aria-label="Mesafe ölçümü"></aside>
@@ -114,7 +119,7 @@ $asset = static function (string $path): string {
       <section class="secili" id="secili" aria-labelledby="secili-baslik">
         <div class="bos" id="secili-bos">
           <h2 id="secili-baslik">Bir bölge seç ya da çiz</h2>
-          <p>Soldaki araçlarla haritaya çokgen, dikdörtgen ya da daire çiz. Bölge kendiliğinden kaydedilir; seçince köşelerini (dairede merkezini ve yarıçapını) sürükleyerek düzenleyebilirsin.</p>
+          <p>Harita üstündeki araç şeridiyle çokgen, dikdörtgen ya da daire çiz. Bölge kendiliğinden kaydedilir; seçince köşelerini (dairede merkezini ve yarıçapını) sürükleyerek düzenleyebilirsin.</p>
         </div>
         <div class="dolu" id="secili-dolu" hidden>
           <label class="ad">

@@ -615,3 +615,29 @@ dialog.hesap:has(#hesap-icerde:not([hidden])) { width: min(560px, calc(100vw - 3
 .harita.klavye .nisangah { display: block; }
 .harita.klavye { cursor: crosshair; }
 @media (forced-colors: active) { .nisangah::before, .nisangah::after { background: CanvasText; box-shadow: none; } }
+
+/* Çizim eylem çubuğu: dokunmatik ekranda Enter/Backspace/Esc yerine */
+.cizim-eylem { position: absolute; z-index: 850; left: 50%; bottom: calc(var(--kenar) + 64px); transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; background: var(--kagit-acik); border: 1px solid var(--cizgi-koyu); border-radius: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
+.cizim-eylem[hidden] { display: none; }
+.cizim-eylem button { min-height: 40px; padding: 0 14px; border: 1px solid var(--cizgi-koyu); border-radius: 3px; background: #fff; font: 600 14px var(--dar); white-space: nowrap; }
+.cizim-eylem button.ana { background: var(--murekkep); border-color: var(--murekkep); color: #fff; }
+.cizim-eylem button:disabled { opacity: 0.45; cursor: default; }
+.cizim-eylem button[hidden] { display: none; }
+
+/* Telefon: araç şeridi haritanın altında yatay, antet sağ üstte, kutular şeridin üstünde */
+@media (max-width: 640px) {
+  .marka { display: inline-flex; align-items: center; min-height: 44px; }
+  .araclar { top: auto; left: calc(var(--kenar) + 6px); bottom: calc(var(--kenar) + 30px); grid-auto-flow: column; max-width: calc(100% - 2 * var(--kenar) - 12px); overflow-x: auto; }
+  .araclar button { width: 41px; height: 44px; border-bottom: 0; border-right: 1px solid var(--cizgi); }
+  .araclar button:last-child { border-right: 0; }
+  .araclar [data-gecmis='geri'] { border-top: 0; border-left: 3px double var(--cizgi-koyu); }
+  .antet { top: calc(var(--kenar) + 52px); bottom: auto; right: calc(var(--kenar) + 8px); }
+  .antet-ad { padding: 4px 8px; }
+  .antet-ad strong { font-size: 15px; }
+  .konum, .olcum { bottom: calc(var(--kenar) + 84px); }
+  .cizim-eylem { bottom: calc(var(--kenar) + 84px); max-width: calc(100% - 2 * var(--kenar) - 12px); }
+  .cizim-eylem button { padding: 0 10px; }
+  .ipucu { top: calc(var(--kenar) + 52px); left: calc(var(--kenar) + 50px); right: calc(var(--kenar) + 8px); transform: none; z-index: 860; white-space: normal; text-align: center; line-height: 1.35; }
+}
+/* Dokunmatik ekranda imleç yok: Leaflet.draw'ın imleç ipucu sol üste yapışır; yönlendirme üstteki ipucu kutusunda. */
+@media (pointer: coarse) { .leaflet-draw-tooltip { display: none; } }
