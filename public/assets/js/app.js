@@ -1275,6 +1275,8 @@
       $('#liste-sayi').textContent = data.total ? `(${num(data.total)})` : '';
       listTotal = data.total;
       if (!list.q) listTotalAll = data.total;
+      listEl.removeAttribute('aria-busy');
+      if (list.q) $('#liste-duyuru').textContent = data.total ? `${num(data.total)} bölge bulundu` : 'Bu adla bölge yok';
       listEl.innerHTML = data.items.length
         ? data.items
             .map((row) => {
@@ -1282,11 +1284,14 @@
               return `<li><button type="button" data-db="${row.id}"><span class="renk" style="--r:${esc(color)}"></span><span class="isim">${esc(row.name)}</span><span class="alan">${esc(fmtArea(row.area_m2))}</span></button></li>`;
             })
             .join('')
-        : `<li class="bos">${list.q ? 'Bu adla bölge yok.' : 'Henüz kayıtlı bölge yok. Haritaya bir bölge çiz.'}</li>`;
+        : list.q
+          ? `<li class="bos">“${esc(list.q)}” adında bölge yok. <button type="button" class="bag" data-suzgec-temizle>Süzgeci temizle</button></li>`
+          : '<li class="bos">Henüz kayıtlı bölge yok.<br>Araç şeridinden bir biçim seç ya da <kbd>P</kbd> tuşuna basıp çokgen çizmeye başla.</li>';
       renderPager();
       markList();
     } catch (err) {
-      listEl.innerHTML = `<li class="bos">Liste yüklenemedi: ${esc(err.message)}</li>`;
+      listEl.removeAttribute('aria-busy');
+      listEl.innerHTML = `<li class="bos hata">Liste yüklenemedi: ${esc(err.message)} <button type="button" class="bag" data-yeniden>Yeniden dene</button></li>`;
     }
   }
   function renderPager() {
@@ -1321,6 +1326,16 @@
     }, 300),
   );
   listEl.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-yeniden]')) return void loadList();
+    if (e.target.closest('[data-suzgec-temizle]')) {
+      const q = $('#liste-q');
+      q.value = '';
+      list.q = '';
+      list.page = 1;
+      $('#liste-duyuru').textContent = '';
+      q.focus();
+      return void loadList();
+    }
     const dbId = Number(e.target.closest('[data-db]')?.dataset.db);
     if (dbId) openDb(dbId);
   });

@@ -229,7 +229,8 @@ $asset = static function (string $path): string {
           <span class="gizli">Bölgelerde ara</span>
           <input id="liste-q" type="search" placeholder="Ada göre süz" autocomplete="off">
         </label>
-        <ol class="bolgeler" id="bolgeler"></ol>
+        <p class="gizli" id="liste-duyuru" aria-live="polite"></p>
+        <ol class="bolgeler" id="bolgeler" aria-busy="true"><li class="bos yukleniyor">Bölgeler yükleniyor…</li></ol>
         <nav class="sayfalar" id="sayfalar" aria-label="Sayfalar"></nav>
       </section>
     </aside>
