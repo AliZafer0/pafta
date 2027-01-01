@@ -29,13 +29,20 @@
   const fmtTime = (d = new Date()) => d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 
   let toastTimer = 0;
-  function toast(text) {
+  /** Kısa bildirim. Hata bildirimi daha uzun kalır ve tıklayınca kapanır; süre metnin uzunluğuyla artar. */
+  function toast(text, { hata = false } = {}) {
     const el = $('#bildirim');
     el.textContent = text;
+    el.classList.toggle('hata', hata);
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (el.hidden = true), 2600);
+    const sure = Math.min(9000, Math.max(hata ? 6000 : 2600, String(text).length * 60));
+    toastTimer = setTimeout(() => (el.hidden = true), sure);
   }
+  $('#bildirim').addEventListener('click', () => {
+    clearTimeout(toastTimer);
+    $('#bildirim').hidden = true;
+  });
 
   async function api(url, options = {}) {
     const res = await fetch(url, { headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }, ...options });
@@ -317,7 +324,7 @@
       renderSelected();
       toast(yeni ? 'Bölge artık herkese açık; değiştirmek yine yalnız sende.' : 'Bölge artık yalnız sana görünüyor.');
     } catch (err) {
-      toast(`Görünürlük değişmedi: ${err.message}`);
+      toast(`Görünürlük değişmedi: ${err.message}`, { hata: true });
     }
   });
 
@@ -365,7 +372,7 @@
       $('#paylas-durum').textContent = `Bağlantı ${new Date(d.expires_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} tarihine kadar geçerli.`;
       $('#paylas-adres').select();
     } catch (err) {
-      toast(`Bağlantı üretilemedi: ${err.message}`);
+      toast(`Bağlantı üretilemedi: ${err.message}`, { hata: true });
     }
   });
   $('#paylas-kopyala').addEventListener('click', async () => {
@@ -390,7 +397,7 @@
       paylasimDurum(false);
       toast('Paylaşım bağlantıları iptal edildi.');
     } catch (err) {
-      toast(`İptal edilemedi: ${err.message}`);
+      toast(`İptal edilemedi: ${err.message}`, { hata: true });
     }
   });
 
@@ -530,7 +537,7 @@
         saveState.classList.add('hata');
         saveState.textContent = `Kaydedilemedi: ${err.message}`;
       } else {
-        toast(`${z.name} kaydedilemedi: ${err.message}`);
+        toast(`${z.name} kaydedilemedi: ${err.message}`, { hata: true });
       }
       return false;
     } finally {
@@ -569,7 +576,7 @@
       loadList();
       return true;
     } catch (err) {
-      toast(err.status === 404 ? 'Bölge zaten silinmiş.' : `Silinemedi: ${err.message}`);
+      toast(err.status === 404 ? 'Bölge zaten silinmiş.' : `Silinemedi: ${err.message}`, { hata: true });
       if (err.status === 404) {
         removeZone(id);
         loadList();
@@ -1350,7 +1357,7 @@
         if (!layer) throw new Error('geometri okunamadı');
         z = addZone({ layer, name: row.name, style: row.style || {}, dbId, shape: row.meta?.shape ?? null, meta: row.meta });
       } catch (err) {
-        toast(`Bölge açılamadı: ${err.message}`);
+        toast(`Bölge açılamadı: ${err.message}`, { hata: true });
         return null;
       }
     }
@@ -1669,7 +1676,7 @@
       cache.truncated = data.truncated;
     } catch (err) {
       if (err.name === 'AbortError') return;
-      toast(`Bölgeler yüklenemedi: ${err.message}`);
+      toast(`Bölgeler yüklenemedi: ${err.message}`, { hata: true });
     } finally {
       if (cache.ctrl === ctrl) {
         cache.ctrl = null;
@@ -1703,7 +1710,7 @@
         const ex = await api('/api/v1/zones?extent=1');
         if (ex.bbox) map.fitBounds([[ex.bbox[1], ex.bbox[0]], [ex.bbox[3], ex.bbox[2]]], { padding: [50, 50], maxZoom: 15, animate: false });
       } catch (err) {
-        toast(`Bölgeler yüklenemedi: ${err.message}`);
+        toast(`Bölgeler yüklenemedi: ${err.message}`, { hata: true });
       }
     }
     await loadView({ force: true });
@@ -2256,7 +2263,7 @@
         try {
           ok = await apply(cmd, back);
         } catch (err) {
-          toast(`${back ? 'Geri alınamadı' : 'Yinelenemedi'}: ${err.message}`);
+          toast(`${back ? 'Geri alınamadı' : 'Yinelenemedi'}: ${err.message}`, { hata: true });
         } finally {
           replaying = false;
         }

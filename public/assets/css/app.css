@@ -738,3 +738,7 @@ legend.bolum-baslik { width: 100%; }
 .bolgeler .bos kbd { padding: 0 5px; border: 1px solid var(--cizgi-koyu); border-bottom-width: 2px; border-radius: 3px; background: #fff; font: 600 12px var(--dar); color: var(--murekkep); }
 .bolgeler .yukleniyor::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid var(--cizgi); border-top-color: var(--parsel); border-radius: 50%; vertical-align: -1px; animation: pafta-don 0.8s linear infinite; }
 @keyframes pafta-don { to { transform: rotate(360deg); } }
+
+/* Hata bildirimi: daha uzun kalır, tıklayınca kapanır */
+.bildirim { max-width: min(560px, calc(100vw - 24px)); cursor: default; }
+.bildirim.hata { border-left: 4px solid #e27a7d; cursor: pointer; }
