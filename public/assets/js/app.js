@@ -775,7 +775,7 @@
   function setTool(name) {
     for (const b of document.querySelectorAll('[data-arac]')) b.setAttribute('aria-pressed', String(b.dataset.arac === name));
   }
-  function startDraw(kind) {
+  function startDraw(kind, klavyeyle = false) {
     stopDraw();
     if (olcum.aktif || olcum.noktalar.length) olcumKapat();
     select(null);
@@ -789,7 +789,12 @@
             : new L.Draw.Rectangle(map, { showArea: false, shapeOptions: shapeOptions() });
     drawer.enable();
     setTool(kind);
-    hint({
+    if (klavyeyle) klavyeKipi(true);
+    hint(haritaEl.classList.contains('klavye') ? {
+      cokgen: 'Haritayı oklarla kaydır, Boşluk nişangâha köşe koyar. Enter bitirir, Backspace son köşeyi siler, Esc vazgeçer.',
+      daire: 'Nişangâhı merkeze getir, Boşluk; sonra kenara getir, Boşluk. Esc ile vazgeç.',
+      koridor: `Boşluk çizginin noktalarını koyar, Enter bitirir. Koridor ${num(koridorGenislik)} m genişliğinde olur. Esc ile vazgeç.`,
+    }[kind] || 'Nişangâhı bir köşeye getir, Boşluk; karşı köşeye getir, Boşluk. Esc ile vazgeç.' : {
       cokgen: 'Köşeleri tıkla; bitirmek için ilk noktaya tıkla. Esc ile vazgeç.',
       daire: 'Merkeze bas ve sürükle; yarıçap imlecin yanında yazar. Esc ile vazgeç.',
       koridor: `Yolun, borunun ya da derenin çizgisini tıkla; bitirmek için son noktaya yeniden tıkla. Koridor ${num(koridorGenislik)} m genişliğinde olur, sonra değiştirebilirsin. Esc ile vazgeç.`,
@@ -798,12 +803,104 @@
   function stopDraw() {
     drawer?.disable();
     drawer = null;
+    klavyeIlkSil();
   }
   map.on(L.Draw.Event.DRAWSTOP, () => {
     drawer = null;
     setTool(null);
     hint('');
+    klavyeIlkSil();
+    if (!olcum.aktif) haritaEl.classList.remove('klavye');
   });
+
+  // ---------- Klavyeyle çizim ----------
+  // Fare yoksa noktalar haritanın ortasındaki nişangâha konur: oklar haritayı kaydırır (Leaflet), Boşluk nokta
+  // koyar, Enter bitirir, Backspace son noktayı siler. Her adım ekran okuyucuya duyurulur.
+  const haritaEl = map.getContainer();
+  L.DomUtil.create('div', 'nisangah', haritaEl).setAttribute('aria-hidden', 'true');
+  const haritaDuyuru = $('#harita-duyuru');
+  const duyur = (m) => {
+    haritaDuyuru.textContent = '';
+    requestAnimationFrame(() => (haritaDuyuru.textContent = m));
+  };
+  const konumMetni = (p) =>
+    `${num(Math.abs(p.lat), 5)}° ${p.lat >= 0 ? 'K' : 'G'}, ${num(Math.abs(p.lng), 5)}° ${p.lng >= 0 ? 'D' : 'B'}`;
+  const klavye = { ilk: null, isaret: null }; // dikdörtgen ve dairenin ilk noktası
+  function klavyeKipi(acik) {
+    haritaEl.classList.toggle('klavye', acik);
+    if (acik) haritaEl.focus({ preventScroll: true });
+  }
+  function klavyeIlkSil() {
+    klavye.ilk = null;
+    klavye.isaret?.remove();
+    klavye.isaret = null;
+  }
+  // Fare haritada kıpırdayınca nişangâh kalkar; çizim fareyle sürer.
+  haritaEl.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && haritaEl.classList.remove('klavye'), { passive: true });
+
+  const cokNoktali = () => drawer && (drawer.type === 'polygon' || drawer.type === 'polyline');
+  function noktaKoy() {
+    const p = map.getCenter();
+    if (olcum.aktif) {
+      const once = olcum.noktalar.length;
+      olcumEkle(p);
+      if (olcum.aktif && olcum.noktalar.length > once) duyur(`${olcum.noktalar.length}. nokta. Toplam ${$('#olcum .olcum-toplam')?.textContent || ''}; ${$('#olcum small')?.textContent.replace(/\s+/g, ' ').trim() || ''}`);
+      return;
+    }
+    if (!drawer) return;
+    if (cokNoktali()) {
+      const once = drawer._markers?.length || 0;
+      drawer.addVertex(p);
+      const n = drawer._markers?.length || 0;
+      if (n === once) return duyur('Bu nokta çizgileri kesiyor; başka bir yer seç.');
+      const yeter = drawer.type === 'polygon' ? n >= 3 : n >= 2;
+      return duyur(`${n}. ${drawer.type === 'polygon' ? 'köşe' : 'nokta'}: ${konumMetni(p)}.${yeter ? ' Enter ile bitir.' : ''}`);
+    }
+    const daire = drawer.type === 'circle';
+    if (!klavye.ilk) {
+      klavye.ilk = p;
+      klavye.isaret = L.circleMarker(p, { radius: 5, color: '#fff', weight: 2, fillColor: getComputedStyle(document.documentElement).getPropertyValue('--secim').trim() || '#b0306a', fillOpacity: 1, interactive: false }).addTo(map);
+      return duyur(daire
+        ? `Merkez: ${konumMetni(p)}. Nişangâhı daire kenarına getir, Boşluk.`
+        : `İlk köşe: ${konumMetni(p)}. Nişangâhı karşı köşeye getir, Boşluk.`);
+    }
+    const a = klavye.ilk;
+    let layer;
+    if (daire) {
+      const r = map.distance(a, p);
+      if (r < 0.5) return duyur('Yarıçap çok küçük: nişangâhı merkezden uzaklaştır.');
+      layer = L.circle(a, { radius: r });
+    } else {
+      if (a.lat === p.lat || a.lng === p.lng) return duyur('İki köşe aynı çizgide: haritayı çapraz kaydır.');
+      layer = L.rectangle(L.latLngBounds(a, p));
+    }
+    const d = drawer;
+    klavyeIlkSil();
+    map.fire(L.Draw.Event.CREATED, { layer, layerType: daire ? 'circle' : 'rectangle' });
+    d.disable();
+  }
+  function cizimBitir() {
+    if (!drawer) return;
+    if (!cokNoktali()) return klavye.ilk ? noktaKoy() : duyur('Önce Boşluk ile ilk noktayı koy.');
+    const n = drawer._markers?.length || 0;
+    const gerek = drawer.type === 'polygon' ? 3 : 2;
+    if (n < gerek) return duyur(`En az ${gerek} nokta gerekir; şimdi ${n}.`);
+    const d = drawer;
+    d.completeShape();
+    if (drawer === d && d.enabled()) duyur('Çizim bitirilemedi: kenarlar kesişiyor olabilir.');
+  }
+  function sonNoktaSil() {
+    if (!drawer) return;
+    if (cokNoktali()) {
+      if (!drawer._markers?.length) return duyur('Silinecek nokta yok.');
+      drawer.deleteLastVertex();
+      return duyur(`Son nokta silindi; ${drawer._markers.length} nokta kaldı.`);
+    }
+    if (klavye.ilk) {
+      klavyeIlkSil();
+      duyur('İlk nokta silindi.');
+    }
+  }
   map.on(L.Draw.Event.CREATED, (e) => {
     const n = zones.size + 1;
     let layer = e.layer;
@@ -853,8 +950,13 @@
     const d = (turf.bearing(ll(a), ll(b)) + 360) % 360;
     return `${num(d)}° ${YONLER[Math.round(d / 22.5) % 16]}`;
   }
-  function olcumBaslat() {
+  const olcumIpucu = () =>
+    haritaEl.classList.contains('klavye')
+      ? 'Haritayı oklarla kaydır, Boşluk nişangâha nokta koyar. Enter bitirir, Backspace son noktayı siler, Esc kapatır.'
+      : 'Noktaları tıkla. Çift tık ya da Enter bitirir, Backspace son noktayı siler, Esc kapatır.';
+  function olcumBaslat(klavyeyle = false) {
     stopDraw();
+    if (klavyeyle) klavyeKipi(true);
     select(null);
     olcumTemizle();
     olcum.aktif = true;
@@ -862,7 +964,7 @@
     map.doubleClickZoom.disable();
     $('#harita').classList.add('olcuyor');
     $('#konum').hidden = true;
-    hint('Noktaları tıkla. Çift tık ya da Enter bitirir, Backspace son noktayı siler, Esc kapatır.');
+    hint(olcumIpucu());
     olcumCiz();
   }
   function olcumBitir() {
@@ -873,6 +975,7 @@
     // çift tıkla bitince aynı çift tık haritayı yakınlaştırmasın
     setTimeout(() => !olcum.aktif && map.doubleClickZoom.enable(), 400);
     $('#harita').classList.remove('olcuyor');
+    if (!drawer) haritaEl.classList.remove('klavye');
     hint('');
     olcumCiz();
   }
@@ -956,7 +1059,7 @@
       setTool('olc');
       map.doubleClickZoom.disable();
       $('#harita').classList.add('olcuyor');
-      hint('Noktaları tıkla. Çift tık ya da Enter bitirir, Backspace son noktayı siler, Esc kapatır.');
+      hint(olcumIpucu());
       olcumCiz();
     } else if (eylem === 'kopyala') {
       const geo = { type: 'Feature', properties: { uzunluk_m: Math.round(olcum.noktalar.slice(1).reduce((t, p, i) => t + parca(olcum.noktalar[i], p), 0) * 100) / 100 }, geometry: { type: 'LineString', coordinates: olcum.noktalar.map((p) => [+p.lng.toFixed(7), +p.lat.toFixed(7)]) } };
@@ -971,11 +1074,37 @@
   document.querySelector('.araclar').addEventListener('click', (e) => {
     const tool = e.target.closest('[data-arac]')?.dataset.arac;
     if (tool === 'sigdir') return fitAll();
-    if (tool === 'olc') return olcum.aktif ? olcumBitir() : olcumBaslat();
+    const klavyeyle = e.detail === 0; // Enter ya da Boşluk ile basıldı
+    if (tool === 'olc') return olcum.aktif ? olcumBitir() : olcumBaslat(klavyeyle);
     if (!tool) return;
     const active = document.querySelector(`[data-arac="${tool}"]`).getAttribute('aria-pressed') === 'true';
-    active ? stopDraw() : startDraw(tool);
+    active ? stopDraw() : startDraw(tool, klavyeyle);
   });
+
+  // Araç şeridi tek sekme durağıdır (WAI-ARIA toolbar): araçlar arasında oklar, Home ve End.
+  const araclar = [...document.querySelectorAll('.araclar button')];
+  function aracDurak(hedef) {
+    const acik = araclar.filter((b) => !b.disabled);
+    if (!acik.includes(hedef)) hedef = acik[0];
+    for (const b of araclar) b.tabIndex = b === hedef ? 0 : -1;
+    return hedef;
+  }
+  aracDurak(araclar[0]);
+  document.querySelector('.araclar').addEventListener('focusin', (e) => e.target.matches('button') && aracDurak(e.target));
+  document.querySelector('.araclar').addEventListener('keydown', (e) => {
+    const acik = araclar.filter((b) => !b.disabled);
+    const i = acik.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: acik.length - 1 }[e.key];
+    if (j === undefined) return;
+    e.preventDefault();
+    aracDurak(acik[(j + acik.length) % acik.length]).focus();
+  });
+  // Geri al / yinele düğmeleri devre dışı kalınca sekme durağı açık bir araca geçsin.
+  new MutationObserver(() => {
+    const durak = araclar.find((b) => b.tabIndex === 0);
+    if (!durak || durak.disabled) aracDurak(durak);
+  }).observe(document.querySelector('.araclar'), { subtree: true, attributes: true, attributeFilter: ['disabled'] });
 
   // ---------- Çerçeve, antet ----------
   const STEPS = [10, 5, 2, 1, 1 / 2, 1 / 4, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 / 360, 1 / 720, 1 / 3600];
@@ -2292,15 +2421,25 @@
       return;
     }
     const key = e.key.toLowerCase();
+    // Klavyeyle çizim: odak haritadayken (ya da hiçbir yerde değilken) Boşluk, Enter ve Backspace nişangâhla çalışır.
+    const haritada = e.target === haritaEl || e.target === document.body;
+    if (haritada && (drawer || olcum.aktif) && e.key === ' ') {
+      e.preventDefault();
+      return noktaKoy();
+    }
+    if (haritada && drawer && (e.key === 'Enter' || e.key === 'Backspace')) {
+      e.preventDefault();
+      return e.key === 'Enter' ? cizimBitir() : sonNoktaSil();
+    }
     if (olcum.aktif && (e.key === 'Enter' || e.key === 'Backspace')) {
       e.preventDefault();
       return e.key === 'Enter' ? olcumBitir() : olcumGeriAl();
     }
-    if (key === 'm') return olcum.aktif ? olcumBitir() : olcumBaslat();
-    if (key === 'p') startDraw('cokgen');
-    else if (key === 'r') startDraw('dikdortgen');
-    else if (key === 'c') startDraw('daire');
-    else if (key === 'k') startDraw('koridor');
+    if (key === 'm') return olcum.aktif ? olcumBitir() : olcumBaslat(true);
+    if (key === 'p') startDraw('cokgen', true);
+    else if (key === 'r') startDraw('dikdortgen', true);
+    else if (key === 'c') startDraw('daire', true);
+    else if (key === 'k') startDraw('koridor', true);
     else if (key === 'b' && selectedId) {
       e.preventDefault();
       $('#tampon-m').focus();

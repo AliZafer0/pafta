@@ -602,3 +602,16 @@ dialog.hesap:has(#hesap-icerde:not([hidden])) { width: min(560px, calc(100vw - 3
 @media (forced-colors: active) {
   .altlik-secici label:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+
+/* Erişilebilirlik: atlama bağlantıları, harita odağı ve klavyeyle çizim nişangâhı */
+.atla { position: absolute; left: -9999px; top: 8px; z-index: 2000; padding: 8px 12px; background: var(--murekkep); color: #fff; font-weight: 600; }
+.atla:focus { left: 8px; }
+.atla + .atla:focus { left: 150px; }
+.harita:focus-visible { outline: 3px solid var(--odak); outline-offset: -3px; }
+.nisangah { display: none; position: absolute; z-index: 650; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; }
+.nisangah::before, .nisangah::after { content: ''; position: absolute; background: var(--secim); box-shadow: 0 0 0 1px #fff; }
+.nisangah::before { left: 16px; top: 0; width: 2px; height: 34px; }
+.nisangah::after { top: 16px; left: 0; height: 2px; width: 34px; }
+.harita.klavye .nisangah { display: block; }
+.harita.klavye { cursor: crosshair; }
+@media (forced-colors: active) { .nisangah::before, .nisangah::after { background: CanvasText; box-shadow: none; } }

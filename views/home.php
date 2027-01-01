@@ -44,7 +44,10 @@ $asset = static function (string $path): string {
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.8" r=".6"/></symbol>
   </svg>
 
+  <a class="atla" href="#harita">Haritaya geç</a>
+  <a class="atla" href="#liste-baslik">Bölge listesine geç</a>
   <header class="ust">
+    <h1 class="gizli">Pafta: haritada bölge çiz, ölç ve sakla</h1>
     <a class="marka" href="/" aria-label="Pafta ana sayfa">Pafta</a>
     <label class="sehir">
       <span class="gizli">Şehre git</span>
@@ -64,7 +67,7 @@ $asset = static function (string $path): string {
     <button type="button" class="dugme-ikon" id="yardim-ac" aria-label="Kısayollar ve yardım" title="Kısayollar ve yardım"><svg class="ik" aria-hidden="true"><use href="#i-help"/></svg></button>
   </header>
 <?php if ($demoNotice !== null): ?>
-  <p class="demo" role="note"><?= $e($demoNotice) ?></p>
+  <div role="region" aria-label="Demo notu"><p class="demo"><?= $e($demoNotice) ?></p></div>
 <?php endif; ?>
 
   <main class="duzen">
@@ -73,9 +76,11 @@ $asset = static function (string $path): string {
         <div class="kenar ust-kenar" id="kenar-ust"></div>
         <div class="kenar sol-kenar" id="kenar-sol"></div>
       </div>
-      <div id="harita" class="harita"></div>
+      <div id="harita" class="harita" role="region" aria-roledescription="harita" aria-label="Etkileşimli harita" aria-describedby="harita-klavye"></div>
+      <p id="harita-klavye" class="gizli">Oklarla kaydır, artı ve eksiyle yakınlaştır. Çizerken ya da ölçerken haritanın ortasındaki nişangâh kullanılır: Boşluk nokta koyar, Enter bitirir, Geri silme son noktayı siler, Esc vazgeçer.</p>
+      <p id="harita-duyuru" class="gizli" role="status" aria-live="polite"></p>
 
-      <div class="araclar" role="toolbar" aria-label="Çizim araçları">
+      <div class="araclar" role="toolbar" aria-label="Çizim araçları" aria-orientation="vertical">
         <button type="button" data-arac="cokgen" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
         <button type="button" data-arac="dikdortgen" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
         <button type="button" data-arac="daire" aria-label="Daire çiz (C)" title="Daire çiz (C)"><svg class="ik" aria-hidden="true"><use href="#i-circle"/></svg></button>
@@ -299,6 +304,17 @@ $asset = static function (string $path): string {
           <tr><td><kbd>Esc</kbd></td><td>Çizimi bırak, seçimi kaldır</td></tr>
         </tbody>
       </table>
+      <h3>Fare olmadan çizmek</h3>
+      <p>Çizimi ya da ölçümü klavyeyle başlatınca (<kbd>P</kbd>, <kbd>R</kbd>, <kbd>C</kbd>, <kbd>K</kbd>, <kbd>M</kbd> ya da araç şeridinde <kbd>Enter</kbd>) haritanın ortasında bir nişangâh çıkar ve odak haritaya geçer.</p>
+      <table class="kisayol">
+        <tbody>
+          <tr><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></td><td>Haritayı kaydır (nişangâh ortada kalır); <kbd>+</kbd> <kbd>−</kbd> yakınlaştırır</td></tr>
+          <tr><td><kbd>Boşluk</kbd></td><td>Nişangâhın altına nokta koy: çokgen ve koridorda köşe, dikdörtgende önce bir köşe sonra karşı köşe, dairede önce merkez sonra kenar</td></tr>
+          <tr><td><kbd>Enter</kbd></td><td>Çokgeni, koridoru ya da ölçümü bitir</td></tr>
+          <tr><td><kbd>Backspace</kbd></td><td>Son noktayı sil</td></tr>
+        </tbody>
+      </table>
+      <p class="not">Araç şeridinde tek bir sekme durağı vardır; araçlar arasında oklarla, <kbd>Home</kbd> ve <kbd>End</kbd> ile gezilir. Sayfanın başındaki "Haritaya geç" ve "Bölge listesine geç" bağlantıları sekmeyle görünür.</p>
       <p class="not">Veriler <a href="/api/v1/zones">JSON API</a> üzerinden de okunabilir. Harita © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları.</p>
       <div class="pencere-dugme"><button value="kapat" class="ana">Tamam</button></div>
     </form>
