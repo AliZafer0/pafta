@@ -93,11 +93,9 @@
   const map = L.map('harita', { zoomControl: false, renderer: L.svg({ padding: 0.5 }) }).setView([36.897, 30.713], 12);
   L.control.zoom({ position: 'topleft', zoomInTitle: 'Yakınlaştır', zoomOutTitle: 'Uzaklaştır' }).addTo(map);
   L.control.scale({ position: 'bottomleft', metric: true, imperial: false }).addTo(map);
-  // OSM karo kuralı: atıf bağlantısı zorunlu; sunucu Referer'ı engellememeli (Referrer-Policy).
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları',
-  }).addTo(map);
+  // Altlık (harita, topoğrafya, uydu): altlik.js. OSM karo kuralı: atıf bağlantısı zorunlu; sunucu Referer'ı
+  // engellememeli (Referrer-Policy).
+  window.PaftaAltlik.kur(map);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
 
   const layerGroup = L.featureGroup().addTo(map);

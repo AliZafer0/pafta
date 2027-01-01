@@ -31,6 +31,7 @@ $asset = static function (string $path): string {
     </section>
   </main>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="<?= $asset('/assets/js/altlik.js') ?>"></script>
   <script src="<?= $asset('/assets/js/paylasim.js') ?>"></script>
 </body>
 </html>

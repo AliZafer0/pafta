@@ -37,3 +37,17 @@ body { display: grid; grid-template-rows: auto 1fr; height: 100dvh; background: 
 @media (max-width: 600px) {
   .kart { top: auto; bottom: 10px; right: 10px; left: 10px; width: auto; max-height: 48%; }
 }
+
+/* Altlık seçici (altlik.js) */
+.altlik-secici { display: flex; margin: 0; padding: 0; border: 1px solid var(--cizgi); border-radius: 4px; background: var(--kagit-acik); overflow: hidden; font: 600 13px/1 var(--dar); letter-spacing: 0.04em; }
+.altlik-secici legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.altlik-secici label { position: relative; display: grid; place-items: center; min-height: 32px; padding: 0 10px; cursor: pointer; color: var(--murekkep); }
+.altlik-secici label + label { border-left: 1px solid var(--cizgi); }
+.altlik-secici input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.altlik-secici label:hover { background: #fff; }
+.altlik-secici label:has(input:checked) { background: var(--parsel); color: #fff; }
+.altlik-secici label:has(input:focus-visible) { outline: 2px solid var(--parsel); outline-offset: -4px; }
+.altlik-secici label:has(input:checked:focus-visible) { outline-color: #fff; }
+@media (forced-colors: active) {
+  .altlik-secici label:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

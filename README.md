@@ -24,6 +24,7 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 
 - **Pafta görünümü:** harita bir kadastro paftası gibi çerçevelenir. Kenarlarda kaydırdıkça güncellenen enlem ve boylam çentikleri, köşede pafta adı, canlı ölçek, bölge sayısı ve toplam alanı gösteren bir antet bulunur.
 - **Çizim ve düzenleme:** araç şeridinden ya da klavyeden (`P` çokgen, `R` dikdörtgen, `C` daire) çiz. Seçili bölge taranır ve köşeleri sürüklenerek düzenlenir. Dairenin köşeleri yerine merkezi ve yarıçapı düzenlenir.
+- **Altlık:** sağ üstten **Harita** (OpenStreetMap), **Topoğrafya** (OpenTopoMap: eş yükselti eğrileri, tepe gölgelemesi) ya da **Uydu** (Sentinel-2 cloudless, 10 m). Üçü de ücretsiz ve anahtarsız; seçim hatırlanır, paylaşım sayfasında da var. Yeni bir karo kaynağı eklersen adresini CSP'nin `img-src`'sine de yaz (aşağıda, *Kurulum*); `tests/AltlikTest.php` unutulursa düşer.
 - **Ölçüm:** Turf.js ile alan (m², hektar ya da km²), çevre uzunluğu ve merkez.
 - **Kendiliğinden kayıt:** yeni bölge oluşturulur, sonraki her değişiklik aynı kaydı günceller; hızlı art arda düzenleme kopya kayıt üretmez.
 - **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
@@ -484,7 +485,7 @@ DocumentRoot /srv/pafta/public
 # OpenStreetMap karoları Referer ister; "same-origin" ya da "no-referrer" kullanma.
 Header always set Referrer-Policy "strict-origin-when-cross-origin"
 # Önerilen içerik güvenlik politikası (Leaflet stil özniteliklerini kullandığı için style-src'de 'unsafe-inline' gerekir)
-Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://tile.opentopomap.org https://tiles.maps.eox.at https://unpkg.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 ```
 
 | Ayar | Varsayılan | Açıklama |

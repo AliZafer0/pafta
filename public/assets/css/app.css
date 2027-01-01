@@ -152,6 +152,9 @@ a { color: var(--parsel); }
 .leaflet-container { font: inherit; background: #dfe3dc; }
 /* Altlık gri tonlu: çizilen bölgeler öne çıksın */
 .leaflet-tile-pane { filter: grayscale(0.85) contrast(1.06) brightness(1.04); }
+/* Topoğrafyada yükselti renkleri, uyduda gerçek renk bilgi taşır: onları soldurma */
+.harita[data-altlik='topo'] .leaflet-tile-pane { filter: grayscale(0.3) contrast(1.03); }
+.harita[data-altlik='uydu'] .leaflet-tile-pane { filter: none; }
 .leaflet-control-attribution { font-size: 11px; background: rgba(247, 248, 244, 0.85) !important; }
 .leaflet-control-zoom a { color: var(--murekkep) !important; }
 .leaflet-bar { border: 1px solid var(--cizgi-koyu) !important; box-shadow: none !important; border-radius: 4px !important; }
@@ -583,3 +586,19 @@ dialog.hesap:has(#hesap-icerde:not([hidden])) { width: min(560px, calc(100vw - 3
 .paylas-not { margin: 0 0 6px; font-size: 12px; color: var(--soluk); }
 .paylas-panel button.tehlike { color: var(--tehlike); }
 .paylas-panel button[hidden] { display: none !important; }
+
+/* Altlık seçici (altlik.js): haritanın sağ üstünde üç radyo düğmesi; oklarla da değişir */
+.altlik-secici { display: flex; margin: 0; padding: 0; border: 1px solid var(--cizgi-koyu); border-radius: 4px; background: var(--kagit-acik); overflow: hidden; font: 600 13px/1 var(--dar); letter-spacing: 0.04em; }
+.altlik-secici legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.altlik-secici label { position: relative; display: grid; place-items: center; min-height: 32px; padding: 0 10px; cursor: pointer; color: var(--murekkep); }
+.altlik-secici label + label { border-left: 1px solid var(--cizgi); }
+.altlik-secici input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.altlik-secici label:hover { background: #fff; }
+.altlik-secici label:has(input:checked) { background: var(--parsel); color: #fff; }
+.altlik-secici label:has(input:focus-visible) { outline: 2px solid var(--odak); outline-offset: -4px; }
+.altlik-secici label:has(input:checked:focus-visible) { outline-color: #fff; }
+/* Uydu ve topoğrafya altlığında bölge adları karoların üstünde okunur kalsın */
+.harita[data-altlik='uydu'] .bolge-etiket { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
+@media (forced-colors: active) {
+  .altlik-secici label:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

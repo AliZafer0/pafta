@@ -7,11 +7,8 @@
   const sayi = (n, k = 0) => n.toLocaleString('tr-TR', { minimumFractionDigits: k, maximumFractionDigits: k });
 
   const map = L.map('harita', { zoomControl: true, attributionControl: true }).setView([39, 35], 6);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları',
-    referrerPolicy: 'no-referrer',
-  }).addTo(map);
+  // Belirteç adres çubuğunda olduğu için karo isteklerine Referer gönderilmez.
+  window.PaftaAltlik.kur(map, { konum: 'bottomright', katman: { referrerPolicy: 'no-referrer' } });
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
 
   const alan = (m2) => (m2 >= 1e6 ? `${sayi(m2 / 1e6, 2)} km²` : m2 >= 1e4 ? `${sayi(m2 / 1e4, 2)} ha` : `${sayi(m2)} m²`);
