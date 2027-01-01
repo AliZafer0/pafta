@@ -641,3 +641,92 @@ dialog.hesap:has(#hesap-icerde:not([hidden])) { width: min(560px, calc(100vw - 3
 }
 /* Dokunmatik ekranda imleç yok: Leaflet.draw'ın imleç ipucu sol üste yapışır; yönlendirme üstteki ipucu kutusunda. */
 @media (pointer: coarse) { .leaflet-draw-tooltip { display: none; } }
+
+/* ---------- Seçili bölge paneli: paftanın antet diliyle bölümlere ayrılmış künye ---------- */
+.secili-bas { display: flex; align-items: flex-start; gap: 6px; }
+.secili-bas .ad { flex: 1; min-width: 0; }
+.secim-kapat { flex: none; margin-top: 4px; }
+.bolum-baslik {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 0 8px;
+  padding: 0;
+  font: 600 12px/1 var(--dar);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--soluk);
+}
+.bolum-baslik::after { content: ''; flex: 1; border-top: 1px solid var(--cizgi); }
+legend.bolum-baslik { width: 100%; }
+.stil legend.bolum-baslik { font: 600 12px/1 var(--dar); margin-bottom: 8px; }
+#bolum-olcu + .olcu { margin-top: 0; border-top: 0; }
+.bolum .kesisim { margin-top: 0; }
+.bolum .tampon legend { font-size: 14px; }
+#bolum-veri + .geojson { margin-top: 0; border-top: 0; padding-top: 0; }
+.secili-son { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--cizgi); }
+.secili-son .sil { margin-top: 0; }
+
+/* ---------- Araç şeridi: çizim / ölçüm / görünüm / geçmiş grupları ve etiket ipucu ---------- */
+.araclar [data-arac='olc'] { border-top: 3px double var(--cizgi-koyu); }
+@media (hover: hover) and (pointer: fine) {
+  .araclar { overflow: visible; }
+  .araclar button { position: relative; }
+  .araclar button::after {
+    content: attr(data-ipucu) '  ' attr(data-kisayol);
+    position: absolute;
+    left: calc(100% + 8px);
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 4px 8px;
+    border-radius: 3px;
+    background: var(--murekkep);
+    color: #fff;
+    font: 500 12.5px/1.3 var(--yazi);
+    white-space: pre;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s ease 0.25s;
+  }
+  .araclar button:not(:disabled):hover::after,
+  .araclar button:focus-visible::after { opacity: 1; }
+  .araclar button:first-child { border-radius: 3px 3px 0 0; }
+  .araclar button:last-child { border-radius: 0 0 3px 3px; }
+}
+
+/* ---------- Dar ekran: harita altında seçili bölge özeti ---------- */
+.secili-ozet { display: none; }
+@media (max-width: 900px) {
+  .secili-ozet:not([hidden]) {
+    position: absolute;
+    z-index: 820;
+    left: calc(var(--kenar) + 6px);
+    right: calc(var(--kenar) + 6px);
+    top: calc(var(--kenar) + 8px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 4px 4px 10px;
+    background: var(--kagit-acik);
+    border: 1px solid var(--cizgi-koyu);
+    border-left: 3px solid var(--secim);
+    border-radius: 4px;
+  }
+  .secili-ozet .renk { flex: none; width: 12px; height: 12px; border-radius: 2px; background: var(--r, var(--parsel)); }
+  .secili-ozet p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .secili-ozet b { font: 600 15px var(--dar); }
+  .secili-ozet span:not(.renk) { color: var(--soluk); font: 500 13px var(--dar); }
+  .secili-ozet button { flex: none; min-height: 36px; padding: 0 10px; border: 1px solid var(--cizgi-koyu); border-radius: 3px; background: #fff; font: 600 13px var(--dar); color: var(--murekkep); }
+  .secili-ozet .kapat { width: 36px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; }
+  /* Özet görünürken haritanın üst denetimleri (yakınlaştırma, altlık, araç şeridi) onun altına iner */
+  .pafta:has(.secili-ozet:not([hidden])) .leaflet-top { top: 52px; }
+  .pafta:has(.secili-ozet:not([hidden])) .araclar { top: calc(var(--kenar) + 132px); }
+}
+@media (max-width: 640px) {
+  .pafta:has(.secili-ozet:not([hidden])) .araclar { top: auto; }
+  .pafta:has(.secili-ozet:not([hidden])) .antet { top: calc(var(--kenar) + 104px); }
+  .pafta:has(.secili-ozet:not([hidden])) .ipucu { top: calc(var(--kenar) + 104px); }
+}
+@media print { .secili-ozet { display: none !important; } }
+@media (forced-colors: active) { .secili-ozet .renk { forced-color-adjust: none; } }

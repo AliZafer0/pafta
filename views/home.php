@@ -81,14 +81,14 @@ $asset = static function (string $path): string {
       <p id="harita-duyuru" class="gizli" role="status" aria-live="polite"></p>
 
       <div class="araclar" role="toolbar" aria-label="Çizim araçları" aria-orientation="vertical">
-        <button type="button" data-arac="cokgen" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
-        <button type="button" data-arac="dikdortgen" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
-        <button type="button" data-arac="daire" aria-label="Daire çiz (C)" title="Daire çiz (C)"><svg class="ik" aria-hidden="true"><use href="#i-circle"/></svg></button>
-        <button type="button" data-arac="koridor" aria-label="Koridor çiz: çizgi boyunca tampon (K)" title="Koridor çiz: çizgi boyunca tampon (K)"><svg class="ik" aria-hidden="true"><use href="#i-corridor"/></svg></button>
-        <button type="button" data-arac="olc" aria-pressed="false" aria-label="Mesafe ölç (M)" title="Mesafe ölç (M)"><svg class="ik" aria-hidden="true"><use href="#i-ruler"/></svg></button>
-        <button type="button" data-arac="sigdir" aria-label="Bütün bölgeleri göster (F)" title="Bütün bölgeleri göster (F)"><svg class="ik" aria-hidden="true"><use href="#i-fit"/></svg></button>
-        <button type="button" data-gecmis="geri" aria-label="Geri al (Ctrl+Z)" title="Geri al (Ctrl+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-undo"/></svg></button>
-        <button type="button" data-gecmis="ileri" aria-label="Yinele (Ctrl+Shift+Z)" title="Yinele (Ctrl+Shift+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-redo"/></svg></button>
+        <button type="button" data-arac="cokgen" data-ipucu="Çokgen" data-kisayol="P" aria-label="Çokgen çiz (P)" title="Çokgen çiz (P)"><svg class="ik" aria-hidden="true"><use href="#i-polygon"/></svg></button>
+        <button type="button" data-arac="dikdortgen" data-ipucu="Dikdörtgen" data-kisayol="R" aria-label="Dikdörtgen çiz (R)" title="Dikdörtgen çiz (R)"><svg class="ik" aria-hidden="true"><use href="#i-rect"/></svg></button>
+        <button type="button" data-arac="daire" data-ipucu="Daire" data-kisayol="C" aria-label="Daire çiz (C)" title="Daire çiz (C)"><svg class="ik" aria-hidden="true"><use href="#i-circle"/></svg></button>
+        <button type="button" data-arac="koridor" data-ipucu="Koridor" data-kisayol="K" aria-label="Koridor çiz: çizgi boyunca tampon (K)" title="Koridor çiz: çizgi boyunca tampon (K)"><svg class="ik" aria-hidden="true"><use href="#i-corridor"/></svg></button>
+        <button type="button" data-arac="olc" data-ipucu="Mesafe ölç" data-kisayol="M" aria-pressed="false" aria-label="Mesafe ölç (M)" title="Mesafe ölç (M)"><svg class="ik" aria-hidden="true"><use href="#i-ruler"/></svg></button>
+        <button type="button" data-arac="sigdir" data-ipucu="Hepsini göster" data-kisayol="F" aria-label="Bütün bölgeleri göster (F)" title="Bütün bölgeleri göster (F)"><svg class="ik" aria-hidden="true"><use href="#i-fit"/></svg></button>
+        <button type="button" data-gecmis="geri" data-ipucu="Geri al" data-kisayol="Ctrl Z" aria-label="Geri al (Ctrl+Z)" title="Geri al (Ctrl+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-undo"/></svg></button>
+        <button type="button" data-gecmis="ileri" data-ipucu="Yinele" data-kisayol="Ctrl ⇧ Z" aria-label="Yinele (Ctrl+Shift+Z)" title="Yinele (Ctrl+Shift+Z)" disabled><svg class="ik" aria-hidden="true"><use href="#i-redo"/></svg></button>
       </div>
       <p class="ipucu" id="ipucu" role="status" aria-live="polite"></p>
       <div class="cizim-eylem" id="cizim-eylem" role="group" aria-label="Çizim eylemleri" hidden>
@@ -97,6 +97,12 @@ $asset = static function (string $path): string {
         <button type="button" data-cizim="vazgec">Vazgeç</button>
       </div>
 
+      <div class="secili-ozet" id="secili-ozet" hidden>
+        <span class="renk" id="secili-ozet-renk" aria-hidden="true"></span>
+        <p><b id="secili-ozet-ad"></b> <span id="secili-ozet-alan"></span></p>
+        <button type="button" id="secili-ozet-ac" aria-controls="secili">Ayrıntılar</button>
+        <button type="button" class="kapat" data-secim-kaldir aria-label="Seçimi kaldır"><svg class="ik" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
       <aside class="konum" id="konum" hidden aria-live="polite"></aside>
       <aside class="konum olcum" id="olcum" hidden aria-live="polite" aria-label="Mesafe ölçümü"></aside>
 
@@ -122,10 +128,14 @@ $asset = static function (string $path): string {
           <p>Harita üstündeki araç şeridiyle çokgen, dikdörtgen ya da daire çiz. Bölge kendiliğinden kaydedilir; seçince köşelerini (dairede merkezini ve yarıçapını) sürükleyerek düzenleyebilirsin.</p>
         </div>
         <div class="dolu" id="secili-dolu" hidden>
-          <label class="ad">
-            <span class="gizli">Bölge adı</span>
-            <input id="ad" type="text" maxlength="190" autocomplete="off" aria-label="Bölge adı">
-          </label>
+          <h2 class="gizli">Seçili bölge</h2>
+          <div class="secili-bas">
+            <label class="ad">
+              <span class="gizli">Bölge adı</span>
+              <input id="ad" type="text" maxlength="190" autocomplete="off" aria-label="Bölge adı">
+            </label>
+            <button type="button" class="dugme-ikon secim-kapat" id="secim-kaldir" aria-label="Seçimi kaldır (Esc)" title="Seçimi kaldır (Esc)"><svg class="ik" aria-hidden="true"><use href="#i-close"/></svg></button>
+          </div>
           <p class="kayit-durum" id="kayit-durum" aria-live="polite"></p>
           <div class="sahiplik" id="sahiplik">
             <p id="sahiplik-metin"></p>
@@ -152,7 +162,8 @@ $asset = static function (string $path): string {
             <button type="button" class="kucuk tehlike" id="paylas-iptal" hidden>Bütün bağlantıları iptal et</button>
           </div>
           <div class="cakisma kesisim-sonuc" id="cakisma" role="alert" hidden></div>
-          <dl class="olcu">
+          <h3 class="bolum-baslik" id="bolum-olcu">Ölçüler</h3>
+          <dl class="olcu" aria-labelledby="bolum-olcu">
             <div><dt>Alan</dt><dd id="olcu-alan"></dd></div>
             <div><dt>Çevre</dt><dd id="olcu-cevre"></dd></div>
             <div class="genis daire-satir" id="olcu-daire" hidden><dt>Yarıçap</dt><dd><label class="yaricap"><input id="yaricap" type="number" min="0.5" max="1000000" step="any" inputmode="decimal" aria-label="Yarıçap (metre)"> m</label> <button type="button" class="kucuk" id="cokgene" title="Daireyi köşeleri sürüklenebilen 32 köşeli çokgene çevir">Çokgene çevir</button></dd></div>
@@ -161,7 +172,7 @@ $asset = static function (string $path): string {
             <div class="genis"><dt id="olcu-merkez-ad">Merkez</dt><dd><span id="olcu-merkez"></span> <button type="button" class="kucuk" id="merkez-kopyala" aria-label="Merkez koordinatını kopyala" title="Kopyala"><svg class="ik" aria-hidden="true"><use href="#i-copy"/></svg></button></dd></div>
           </dl>
           <fieldset class="stil">
-            <legend>Görünüm</legend>
+            <legend class="bolum-baslik">Görünüm</legend>
             <div class="renkler" id="renkler" role="radiogroup" aria-label="Renk"></div>
             <label class="satir"><span>Dolgu</span><input id="stil-dolgu" type="range" min="0" max="0.8" step="0.05"></label>
             <label class="satir"><span>Çizgi</span>
@@ -173,6 +184,8 @@ $asset = static function (string $path): string {
               </select>
             </label>
           </fieldset>
+          <section class="bolum" aria-labelledby="bolum-cozum">
+          <h3 class="bolum-baslik" id="bolum-cozum">Çözümleme</h3>
           <div class="kesisim">
             <button type="button" class="kucuk" id="kesisim-bul" title="Bu bölgeyle kesişen ya da ona değen bölgeleri bul (X)"><svg class="ik" aria-hidden="true"><use href="#i-overlap"/></svg> Kesişenleri bul</button>
             <div class="kesisim-sonuc" id="kesisim-sonuc" aria-live="polite" hidden></div>
@@ -190,12 +203,16 @@ $asset = static function (string $path): string {
             <button type="button" class="kucuk" id="tampon-olustur" title="Bu bölgenin çevresinde ya da içinde yeni bir bölge oluştur (B)">Tampon bölge oluştur</button>
             <p class="tampon-bilgi" id="tampon-bilgi" aria-live="polite"></p>
           </fieldset>
+          </section>
+          <h3 class="bolum-baslik" id="bolum-veri">Veri</h3>
           <details class="geojson">
             <summary>GeoJSON</summary>
             <pre id="geojson"></pre>
             <button type="button" class="kucuk" id="geojson-kopyala"><svg class="ik" aria-hidden="true"><use href="#i-copy"/></svg> Kopyala</button>
           </details>
-          <button type="button" class="sil" id="sil"><svg class="ik" aria-hidden="true"><use href="#i-trash"/></svg> Bölgeyi sil</button>
+          <div class="secili-son">
+            <button type="button" class="sil" id="sil"><svg class="ik" aria-hidden="true"><use href="#i-trash"/></svg> Bölgeyi sil</button>
+          </div>
         </div>
       </section>
 

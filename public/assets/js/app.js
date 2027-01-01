@@ -238,10 +238,27 @@
   const nameInput = $('#ad');
   const saveState = $('#kayit-durum');
 
+  // Seçimi kaldırma düğmeleri (panel başlığı ve dar ekrandaki özet çubuğu): Esc ile aynı iş.
+  for (const b of document.querySelectorAll('#secim-kaldir, [data-secim-kaldir]')) b.addEventListener('click', () => select(null));
+  // Dar ekranda panel haritanın altında kalır: özet çubuğundaki "Ayrıntılar" oraya götürür.
+  $('#secili-ozet-ac').addEventListener('click', () => {
+    $('#secili').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    nameInput.focus({ preventScroll: true });
+  });
+  function seciliOzet(z) {
+    const kutu = $('#secili-ozet');
+    kutu.hidden = !z;
+    if (!z) return;
+    $('#secili-ozet-ad').textContent = z.name || 'Adsız bölge';
+    $('#secili-ozet-alan').textContent = fmtArea(z.metrics.area);
+    $('#secili-ozet-renk').style.setProperty('--r', z.style.stroke);
+  }
+
   function renderSelected() {
     const z = zones.get(selectedId);
     $('#secili-bos').hidden = !!z;
     $('#secili-dolu').hidden = !z;
+    seciliOzet(z);
     if (!z) return;
     if (document.activeElement !== nameInput) nameInput.value = z.name;
     const [lng, lat] = z.metrics.centroid;
@@ -1160,6 +1177,16 @@
     const durak = araclar.find((b) => b.tabIndex === 0);
     if (!durak || durak.disabled) aracDurak(durak);
   }).observe(document.querySelector('.araclar'), { subtree: true, attributes: true, attributeFilter: ['disabled'] });
+
+  // Leaflet.draw köşe ve orta nokta tutamaçları role="button" taşır ama adı yoktur; ekran okuyucu için ad ver.
+  new MutationObserver((kayitlar) => {
+    for (const k of kayitlar) for (const n of k.addedNodes) {
+      if (!(n instanceof Element)) continue;
+      for (const el of n.matches('.leaflet-editing-icon') ? [n] : n.querySelectorAll('.leaflet-editing-icon')) {
+        if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', el.classList.contains('leaflet-edit-move') ? 'Taşıma tutamacı' : el.classList.contains('leaflet-edit-resize') ? 'Yarıçap tutamacı' : 'Köşe tutamacı: sürükle');
+      }
+    }
+  }).observe($('#harita'), { childList: true, subtree: true });
 
   // ---------- Çerçeve, antet ----------
   const STEPS = [10, 5, 2, 1, 1 / 2, 1 / 4, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 / 360, 1 / 720, 1 / 3600];
