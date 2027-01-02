@@ -25,7 +25,7 @@ Tapu paftası gibi: haritaya çokgen ya da dikdörtgen çizersin, alanı, merkez
 - **Pafta görünümü:** harita bir kadastro paftası gibi çerçevelenir. Kenarlarda kaydırdıkça güncellenen enlem ve boylam çentikleri, köşede pafta adı, canlı ölçek, bölge sayısı ve toplam alanı gösteren bir antet bulunur.
 - **Çizim ve düzenleme:** araç şeridinden ya da klavyeden (`P` çokgen, `R` dikdörtgen, `C` daire) çiz. Seçili bölge taranır ve köşeleri sürüklenerek düzenlenir. Dairenin köşeleri yerine merkezi ve yarıçapı düzenlenir.
 - **Altlık:** sağ üstten **Harita** (OpenStreetMap), **Topoğrafya** (OpenTopoMap: eş yükselti eğrileri, tepe gölgelemesi) ya da **Uydu** (Sentinel-2 cloudless, 10 m). Üçü de ücretsiz ve anahtarsız; seçim hatırlanır, paylaşım sayfasında da var. Yeni bir karo kaynağı eklersen adresini CSP'nin `img-src`'sine de yaz (aşağıda, *Kurulum*); `tests/AltlikTest.php` unutulursa düşer.
-- **Ölçüm:** Turf.js ile alan (m², hektar ya da km²), çevre uzunluğu ve merkez.
+- **Ölçüm:** Turf.js ile alan (m², hektar ya da km²), çevre uzunluğu ve merkez. Kaydedilen alanı sunucu aynı formülle geometriden hesaplar; istemcinin gönderdiği değer yok sayılır ([docs/ALAN-HESABI.md](docs/ALAN-HESABI.md)).
 - **Kendiliğinden kayıt:** yeni bölge oluşturulur, sonraki her değişiklik aynı kaydı günceller; hızlı art arda düzenleme kopya kayıt üretmez.
 - **Stil:** dolgu ve çizgi rengi, saydamlık, kalınlık, kesikli çizgi; bölgeyle birlikte saklanır.
 - **Kayıt listesi:** sunucu tarafında sayfalama ve ada göre arama.
@@ -353,7 +353,7 @@ curl -X POST 'https://pafta.execore.cloud/api/v1/zones/import?dry_run=1' \
 | `on_error=skip` | Geçersiz nesneler atlanır, geçerliler yazılır. Varsayılan `reject`: tek bir geçersiz nesne varsa hiçbir şey yazılmaz (`422 import_invalid`). |
 
 - **Eşleme:** ad `name`/`ad`/`title` özelliğinden, etiketler `tags` özelliğinden (dizi ya da virgüllü metin) alınır. Stil Pafta'nın `style` nesnesinden ya da simplestyle alanlarından (`fill`, `stroke`, `stroke-width`, `fill-opacity`, `stroke-opacity`) okunur. Kalan özellikler ve nesnenin `id` değeri `meta` içine (`kaynak_id`) yazılır. Pafta'nın dışa aktarma çıktısı (GeoJSON ya da KML) olduğu gibi geri alınabilir.
-- **Alan:** sunucuda hesaplanır, dosyadaki `area_m2` yok sayılır. Arayüzle aynı formül kullanılır (Turf.js, küresel alan).
+- **Alan:** sunucuda hesaplanır, dosyadaki `area_m2` yok sayılır. Arayüzle aynı formül ve yarıçap kullanılır (Turf.js 7, küresel alan, R = 6 371 008,8 m).
 - **Geçerlilik:** kendini kesen, kendine değen ya da üst üste binen kenarlar, doğru üzerinde kalan (alanı sıfır) halkalar reddedilir. Rapor hangi nesnenin neden reddedildiğini sırasıyla (`index`) söyler.
 - **Uyarılar:** yükseklik değerleri atılır. Geçersiz stil varsayılan stille, 8 KB'yi aşan ek özellikler saklanmadan geçilir. Bunlar nesneyi reddettirmez, raporda uyarı olarak görünür.
 - **Koordinat sistemi:** yalnız WGS 84 (boylam, enlem). Belgede başka bir `crs` belirtilmişse dosyanın tamamı reddedilir.
@@ -486,8 +486,9 @@ DocumentRoot /srv/pafta/public
 </Directory>
 # OpenStreetMap karoları Referer ister; "same-origin" ya da "no-referrer" kullanma.
 Header always set Referrer-Policy "strict-origin-when-cross-origin"
-# Önerilen içerik güvenlik politikası (Leaflet stil özniteliklerini kullandığı için style-src'de 'unsafe-inline' gerekir)
-Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://tile.opentopomap.org https://tiles.maps.eox.at https://unpkg.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+# Önerilen içerik güvenlik politikası. Leaflet, Leaflet.draw ve Turf public/assets/vendor/ altından aynı kökenden
+# sunulur; dış betik kaynağı yok. (Leaflet stil özniteliklerini kullandığı için style-src'de 'unsafe-inline' gerekir.)
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://tile.opentopomap.org https://tiles.maps.eox.at; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 ```
 
 | Ayar | Varsayılan | Açıklama |
