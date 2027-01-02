@@ -686,7 +686,7 @@ paths:
                   count: { type: integer }
                   provider: { type: string, enum: [osm, google] }
         '400':
-          description: '`invalid_query` (3–200 karakter) ya da `google_not_configured`.'
+          description: '`invalid_query` (3–200 karakter), `invalid_parameter` (dizi, geçersiz UTF-8 ya da denetim karakteri içeren parametre; bütün uçlarda) ya da `google_not_configured`.'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Hata' }
@@ -1150,7 +1150,7 @@ components:
         geometry: { $ref: '#/components/schemas/Cokgen' }
         bbox: { $ref: '#/components/schemas/Polygon', description: Sınır kutusu (veritabanında hesaplanır). }
         centroid: { $ref: '#/components/schemas/Point' }
-        area_m2: { type: [number, 'null'], description: Küresel alan, metrekare. }
+        area_m2: { type: [number, 'null'], readOnly: true, description: 'Küresel alan, metrekare; sunucu geometriden hesaplar (docs/ALAN-HESABI.md). 2027-01 öncesi kayıtlarda istemciden gelmiş olabilir: bin/alan-denetimi.' }
         tags: { type: [array, 'null'], items: { type: string } }
         style: { $ref: '#/components/schemas/Stil' }
         meta: { $ref: '#/components/schemas/Meta' }
@@ -1168,7 +1168,7 @@ components:
       properties:
         name: { type: string, maxLength: 190, description: Boşsa `Bölge-XXXX` üretilir. }
         geometry: { $ref: '#/components/schemas/Cokgen' }
-        area_m2: { type: number, minimum: 0, description: 'Alan (m²); arayüz Turf.js ile hesaplayıp gönderir. Verilmezse boş (null) kalır; içe aktarmada sunucu hesaplar.' }
+        area_m2: { type: number, deprecated: true, description: 'Yok sayılır. Alan her zaman sunucuda geometriden hesaplanır (küresel, R = 6 371 008,8 m, Turf.js 7 area() ile aynı; 0,01 m²). Eski istemcilerle uyum için gönderilmesi hata değildir.' }
         tags: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 40 } }
         style: { $ref: '#/components/schemas/Stil' }
         meta: { $ref: '#/components/schemas/Meta' }

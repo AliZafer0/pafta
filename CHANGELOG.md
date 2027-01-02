@@ -6,6 +6,8 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Eklendi
 
+- Gerçek tarayıcı testleri (`tests/tarayici/calistir.mjs`, bağımlılıksız CDP sürücüsü): masaüstü ve telefon açılışı (dış kaynak yok, CSP ihlali yok, taşma yok, axe-core), 60 rastgele geometride istemci/sunucu alan karşılaştırması ve rapor toplamları, arayüzde çokgen çizip kaydetme, kendini kesen çizimin kaydedilmemesi, D1, klavye. CI'da MariaDB ile çalışır. Belgeler: docs/ALAN-HESABI.md (formül, birimler, hassasiyet, geometri kuralları, küre/elipsoit farkı).
+
 - Telefon arayüzü. 640 px altında araç şeridi haritanın altında yatay durur (dikey şerit haritanın yarısını kaplıyordu), antet sağ üste, konum ve ölçüm kutuları şeridin üstüne geçer; logo bağlantısı 44 px dokunma hedefi. **Çizim eylem çubuğu:** çizim sürerken haritanın altında **Son noktayı sil**, **Bitir** ve **Vazgeç** düğmeleri; dokunmatik ekranda Enter, Backspace ve Esc'in yerini tutar, nokta sayısı yetmezse **Bitir** kapalıdır. Dokunmatik ekranda ipuçları dokunmaya göre yazılır ve Leaflet.draw'ın sol üste yapışan imleç ipucu gizlenir.
 - Klavye ve ekran okuyucu erişimi. **Fare olmadan çizim:** `P`, `R`, `C`, `K`, `M` ya da araç şeridinde `Enter` çizimi başlatınca haritanın ortasında nişangâh çıkar ve odak haritaya geçer; oklar haritayı kaydırır, `Boşluk` nişangâha köşe/nokta koyar (dikdörtgende iki köşe, dairede merkez ve kenar), `Enter` bitirir, `Backspace` son noktayı siler. Her adım koordinatıyla ya da ölçüm toplamıyla bir canlı bölgeden duyurulur (metin olarak, HTML değil); kesişen köşe ve eksik nokta sesli uyarılır. Fare kıpırdayınca nişangâh kalkar. **Sayfa:** gizli `h1`, "Haritaya geç" ve "Bölge listesine geç" atlama bağlantıları, harita kutusuna ad ve klavye açıklaması, demo notu adlı bölgede, araç şeridi tek sekme durağı (oklar, `Home`, `End`; devre dışı düğme atlanır). Yardım penceresinde **Fare olmadan çizmek** bölümü. axe-core 4.14 ile ana sayfa ve `/belgeler` masaüstünde ve telefonda 0 ihlal. `tests/ErisilebilirlikTest.php` başlığı, atlama bağlantılarını, harita adını, araç düğmelerinin adlarını ve duyurunun metin olarak yazıldığını denetler.
 - Altlık seçici: haritanın sağ üstünde **Harita** (OpenStreetMap), **Topoğrafya** (OpenTopoMap, eş yükselti eğrileri ve tepe gölgelemesi, CC BY-SA) ve **Uydu** (EOX Sentinel-2 cloudless 2016 mozaiği, CC BY 4.0). Kaynaklar ücretsiz ve anahtarsız; her birinin atfı katmanıyla birlikte değişir. Yerel radyo düğmeleri: sekmeyle odaklanır, oklarla değişir, zorunlu renk kipinde seçili olan belirgin. Seçim `pafta:altlik` anahtarında saklanır, yalnız listedeki değerler kabul edilir (oynanmış değer OSM'ye düşer). Paylaşım sayfasında da var; orada karo isteklerine Referer gönderilmez, belirteç sızmaz. Sokak haritasındaki gri filtre uydu görüntüsüne uygulanmaz, topoğrafyada hafifletilir; uyduda bölge adları beyaz yazılır (`public/assets/js/altlik.js`). **Kurulum:** önerilen CSP'nin `img-src`'sine `https://tile.opentopomap.org https://tiles.maps.eox.at` eklendi; `tests/AltlikTest.php` her altlığın HTTPS, anahtarsız, atıflı ve CSP'de olduğunu denetler.
@@ -43,6 +45,11 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 
 ### Güvenlik
 
+- **Alan sunucuda hesaplanır (Y3).** Ekleme ve güncellemede `area_m2` istemciden alınıp denetlenmeden kaydediliyordu; API'ye doğrudan yazan biri geometriyle ilgisiz bir alan kaydedebiliyordu. Artık ekleme, güncelleme ve içe aktarma aynı yoldan geçer (`ZoneInput`): alan geometriden `Geo\Area` ile hesaplanır, istemcinin değeri yok sayılır (hata verilmez). CSV alan raporu, toplam başlığı ve GeoJSON/KML dışa aktarımı da alanı geometriden hesaplar (`Export::area`).
+- **Geometri geçerliliği her yazmada (O4).** `Geo\Validity` yalnız içe aktarmada uygulanıyordu; tekil ekleme ve güncellemede kendini kesen, sıfır alanlı çokgen kabul ediliyordu. Artık üç yolda da 422. Ayrıca dış halkanın dışındaki delik, iç içe delikler ve üst üste binen MultiPolygon parçaları reddedilir.
+- **Dizi biçimli sorgu parametresi (D1).** `?q[]=x` Nominatim'e "Array" arıyordu. `Router` dizi, geçersiz UTF-8 ya da denetim karakteri içeren parametreyi bütün uçlarda `400 invalid_parameter` ile reddeder.
+- **Kütüphaneler yerelden (O3).** Leaflet 1.9.4, Leaflet.draw 1.0.4 ve Turf 7.1.0 `public/assets/vendor/` altında (paketlerin değiştirilmemiş dosyaları, SRI özetleri aynı). Önerilen CSP'den `https://unpkg.com` kaldırıldı: `script-src 'self'`. `tests/SaticiTest.php` özetleri, CSS görsellerini ve CSP'yi denetler. Leaflet.draw bakım analizi: docs/LEAFLET-DRAW.md.
+
 - Yazma uçlarında kaynak denetimi: başka bir siteden gelen istekler (`Origin` uyuşmazlığı, `Sec-Fetch-Site: cross-site`) `403` alır.
 - İçe aktarmada sınırlar: gövde 2 MB, JSON derinliği 32, 500 nesne, toplam 50 000 nokta. Hız sınırı istek başına ve eklenen bölge başına ayrı tutulur.
 - JSON yanıtlarına `X-Content-Type-Options: nosniff` eklendi.
@@ -50,6 +57,10 @@ Bu dosya [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/) düzenini, 
 - KML ayrıştırmada `DOCTYPE`/`ENTITY` içeren belgeler hiç açılmaz, ayrıştırıcı ağa çıkmaz (XXE ve varlık şişirmeye karşı).
 
 ### Düzeltildi
+
+- Sunucunun alanı Turf.js 7.1'den %0,22 büyük hesaplıyordu: `Geo\Area` WGS 84 büyük yarı eksenini (6 378 137 m, Turf 6) kullanıyordu, arayüzdeki Turf 7 ortalama yarıçapı (6 371 008,8 m). İçe aktarılan bölgeler çizilenlerden büyük görünüyordu. Artık ikisi de aynı; çevre (`Geo\Length`) de. Gerçek tarayıcıda 60 rastgele geometride en büyük fark 0,006 m² (yuvarlama).
+- Harita atıf bağlantısının renk karşıtlığı (axe `color-contrast`, karo yüklenmemişken).
+- `bin/alan-denetimi`: geçmiş kayıtların alanını ve geçerliliğini salt okunur denetler, eski yarıçap izini ayrıca bildirir, düzeltme SQL'ini yalnız yazdırır (`updated_at` korunur). Örnek veride `Integration/AlanDenetimiTest`.
 
 - Telefonda çizim ipucu tek satırda kalıp sayfayı yana taşırıyordu (sayfa 390 px yerine 656 px genişliyordu); artık satır kırar.
 - Dikdörtgen ya da daire çizerken dokunmatik ekranda araç şeridi ve düğmeler çalışmıyordu: Leaflet.draw sürüklemeyle çizim için belgedeki her `touchstart`'ı engelliyor, dokunuştan tıklama doğmuyordu. Araç şeridi ve eylem çubuğu dokunuşu işaretçi olayından da alır.
