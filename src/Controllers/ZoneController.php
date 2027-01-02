@@ -284,7 +284,7 @@ final class ZoneController
         foreach (array_slice($rows, 0, self::INTERSECT_MAX) as $row) {
             $overlap = self::polygonal(json_decode((string) $row['overlap'], true) ?: []);
             $overlapArea = $overlap === null ? 0.0 : Area::of($overlap);
-            // area_m2 istemciden gelir; API ile alansız kaydedilmiş bölgede payı hesaplamak için geometriden bulunur
+            // area_m2 2027-01'den beri sunucuda hesaplanır; eski kayıtlarda alansız (ya da sıfır) olan için geometriden bulunur
             $zoneArea = $row['geometry_json'] !== null ? Area::of(json_decode((string) $row['geometry_json'], true)) : (float) $row['area_m2'];
             $items[] = [
                 'id' => (int) $row['id'],

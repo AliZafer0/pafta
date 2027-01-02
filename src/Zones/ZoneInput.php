@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Pafta\Zones;
 
+use Pafta\Geo\Area;
+use Pafta\Geo\Validity;
+
 /**
  * API'ye gelen bölge verisini doğrular ve veritabanına yazılacak biçime çevirir.
  *
@@ -11,7 +14,9 @@ namespace Pafta\Zones;
  * - `name`: 1–190 karakter (boşsa `Bölge-XXXX` üretilir; güncellemede verilmezse dokunulmaz).
  * - `geometry`: GeoJSON Polygon ya da MultiPolygon; boylam −180…180, enlem −90…90,
  *   her halka en az 4 noktalı ve kapalı, toplamda en çok 10 000 nokta.
- * - `area_m2`: sıfır ya da pozitif sayı.
+ * - `area_m2`: istemciden alınmaz; geometri geldiğinde sunucuda `Geo\Area` ile hesaplanır (0,01 m²'ye yuvarlanır).
+ *   Geometri `Geo\Validity`'den de geçmeli: kendini kesen, sıfır alanlı, deliği dışarıda kalan ya da çokgenleri
+ *   üst üste binen geometri reddedilir.
  * - `tags`: en çok 20 etiket, her biri en çok 40 karakter.
  * - `style`: yalnız bilinen alanlar (renkler #rrggbb, kalınlık 1–8, saydamlıklar 0–1, çizgi deseni).
  * - `meta`: JSON nesnesi, en çok 8 KB. `meta.shape` çizim aracının biçimidir; şimdilik yalnız daire:
@@ -26,6 +31,8 @@ namespace Pafta\Zones;
 final class ZoneInput
 {
     public const MAX_POINTS = 10_000;
+    /** Kaydedilen alanın ondalık basamağı (m²). */
+    public const AREA_DECIMALS = 2;
     public const DASH_PATTERNS = ['6 6', '2 8', '12 6 2 6'];
     public const MAX_RADIUS_M = 1_000_000;
     public const MAX_BUFFER_M = 100_000;
@@ -83,28 +90,17 @@ final class ZoneInput
         }
 
         if (array_key_exists('geometry', $in)) {
-            $error = self::geometryError($in['geometry']);
+            // Biçim, sonra geçerlilik (kesişme, bozuk halka, delik konumu): ekleme, güncelleme ve içe aktarma aynı kural.
+            $error = self::geometryError($in['geometry']) ?? Validity::error($in['geometry']);
             if ($error !== null) {
                 $this->errors[] = 'geometry: ' . $error;
             } else {
                 $this->values['geometry_json'] = self::encode($in['geometry']);
+                // Alan her zaman geometriden, sunucuda hesaplanır (Turf.js area() ile aynı formül ve yarıçap).
+                $this->values['area_m2'] = round(Area::of($in['geometry']), self::AREA_DECIMALS);
             }
         }
-
-        if (array_key_exists('area_m2', $in)) {
-            $area = $in['area_m2'];
-            if ($area === null) {
-                $this->values['area_m2'] = null;
-            } elseif (is_int($area) || is_float($area)) {
-                if ($area < 0 || !is_finite((float) $area)) {
-                    $this->errors[] = 'area_m2: sıfır ya da pozitif olmalı';
-                } else {
-                    $this->values['area_m2'] = (float) $area;
-                }
-            } else {
-                $this->errors[] = 'area_m2: sayı olmalı';
-            }
-        }
+        // İstemcinin gönderdiği `area_m2` yok sayılır (eski istemcilerle uyum için hata verilmez).
 
         if (array_key_exists('tags', $in)) {
             $tags = $in['tags'];

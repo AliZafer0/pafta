@@ -74,13 +74,65 @@ final class ZoneInputTest extends TestCase
     {
         $base = ['geometry' => self::SQUARE];
         self::assertFalse(ZoneInput::forCreate($base + ['name' => str_repeat('a', 191)])->ok());
-        self::assertFalse(ZoneInput::forCreate($base + ['area_m2' => -1])->ok());
-        self::assertFalse(ZoneInput::forCreate($base + ['area_m2' => '12'])->ok());
         self::assertFalse(ZoneInput::forCreate($base + ['tags' => 'liman'])->ok());
         self::assertFalse(ZoneInput::forCreate($base + ['style' => ['fill' => 'red']])->ok());
         self::assertFalse(ZoneInput::forCreate($base + ['style' => ['dashArray' => '1 1']])->ok());
         self::assertFalse(ZoneInput::forCreate($base + ['meta' => [1, 2]])->ok());
         self::assertFalse(ZoneInput::forCreate($base + ['meta' => ['x' => str_repeat('a', 9000)]])->ok());
+    }
+
+    public function testAlanSunucudaHesaplanirIstemcininkiYokSayilir(): void
+    {
+        $gercek = round(\Pafta\Geo\Area::of(self::SQUARE), 2);
+        self::assertGreaterThan(400_000, $gercek);
+        foreach ([1234.5, -1, '12', 1e12, null, ['x'], INF] as $sahte) {
+            $in = ZoneInput::forCreate(['geometry' => self::SQUARE, 'area_m2' => $sahte]);
+            self::assertTrue($in->ok(), var_export($sahte, true) . ': ' . implode('; ', $in->errors));
+            self::assertSame($gercek, $in->values['area_m2']);
+        }
+        $up = ZoneInput::forUpdate(['geometry' => self::SQUARE, 'area_m2' => 5]);
+        self::assertSame($gercek, $up->values['area_m2'], 'güncellemede de');
+        // geometri gelmeyen güncellemede alan değişmez; yalnız area_m2 göndermek güncelleme sayılmaz
+        self::assertArrayNotHasKey('area_m2', ZoneInput::forUpdate(['name' => 'x', 'area_m2' => 5])->values);
+        self::assertFalse(ZoneInput::forUpdate(['area_m2' => 5])->ok());
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, string}> */
+    public static function gecersizCokgenler(): iterable
+    {
+        yield 'papyon (kendini kesen)' => [['type' => 'Polygon', 'coordinates' => [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]]], 'kesişiyor'];
+        yield 'sıfır alan' => [['type' => 'Polygon', 'coordinates' => [[[0, 0], [1, 1], [2, 2], [0, 0]]]], 'alanı sıfır'];
+        yield 'aynı noktalar' => [['type' => 'Polygon', 'coordinates' => [[[1, 1], [1, 1], [1, 1], [1, 1]]]], 'üç farklı'];
+        yield 'dışarıdaki delik' => [['type' => 'Polygon', 'coordinates' => [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], [[2, 2], [3, 2], [3, 3], [2, 2]]]], 'içinde değil'];
+        yield 'iç içe delikler' => [['type' => 'Polygon', 'coordinates' => [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[1, 1], [9, 1], [9, 9], [1, 9], [1, 1]], [[2, 2], [3, 2], [3, 3], [2, 2]]]], 'iç içe'];
+        yield 'üst üste çokgenler' => [['type' => 'MultiPolygon', 'coordinates' => [[[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]], [[[2, 2], [3, 2], [3, 3], [2, 2]]]]], 'üst üste'];
+        yield 'kesişen çokgenler' => [['type' => 'MultiPolygon', 'coordinates' => [[[[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]]], [[[1, 1], [3, 1], [3, 3], [1, 3], [1, 1]]]]], 'kesişiyor'];
+        yield 'desteklenmeyen tür' => [['type' => 'LineString', 'coordinates' => [[0, 0], [1, 1]]], 'Polygon'];
+        yield 'GeometryCollection' => [['type' => 'GeometryCollection', 'geometries' => [], 'coordinates' => []], 'Polygon'];
+    }
+
+    /** O4: tekil ekleme ve güncelleme içe aktarmayla aynı geçerlilik kuralını uygular. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('gecersizCokgenler')]
+    public function testGecersizCokgenEklemeVeGuncellemedeReddedilir(array $g, string $neden): void
+    {
+        foreach ([ZoneInput::forCreate(['geometry' => $g]), ZoneInput::forUpdate(['geometry' => $g])] as $in) {
+            self::assertFalse($in->ok());
+            self::assertStringContainsString($neden, implode('; ', $in->errors));
+        }
+    }
+
+    public function testGecerliKarmasikCokgenlerKabulEdilir(): void
+    {
+        $ada = ['type' => 'MultiPolygon', 'coordinates' => [
+            [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[2, 2], [8, 2], [8, 8], [2, 8], [2, 2]]],
+            [[[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]], // gölün içindeki ada
+        ]];
+        $degen = ['type' => 'Polygon', 'coordinates' => [[[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]], [[0, 0], [1, 1], [1, 0.5], [0, 0]]]]; // delik dış halkaya köşede değiyor
+        $yukseklik = ['type' => 'Polygon', 'coordinates' => [[[30.7, 36.9, 12], [30.71, 36.9, 14], [30.71, 36.91, 9], [30.7, 36.9, 12]]]];
+        foreach ([$ada, $degen, $yukseklik, self::circle(29, 41, 500)] as $g) {
+            $in = ZoneInput::forCreate(['geometry' => $g]);
+            self::assertTrue($in->ok(), implode('; ', $in->errors));
+        }
     }
 
     /** Merkezden yarıçap uzaklıkta n köşeli jeodezik daire (istemcinin yaptığı gibi, saat yönünün tersine). */

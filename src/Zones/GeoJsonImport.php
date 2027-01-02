@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Pafta\Zones;
 
-use Pafta\Geo\Area;
 use Pafta\Geo\Validity;
 
 /**
@@ -150,7 +149,7 @@ final class GeoJsonImport
             return;
         }
 
-        $input = ['geometry' => $geometry, 'area_m2' => round(Area::of($geometry), 2)];
+        $input = ['geometry' => $geometry]; // alan ZoneInput'ta geometriden hesaplanır
         if ($name !== null) {
             $input['name'] = $name;
         }

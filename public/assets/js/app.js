@@ -498,7 +498,7 @@
     const sent = z.geometry;
     // Sunucu kaydetmeden önce çakışmaya bakar; izin verilmemiş bir bölgeyle ortak alan varsa 409 döner, kayıt yapılmaz.
     const payload = {
-      name: z.name, geometry: sent, area_m2: z.metrics.area, style: z.style,
+      name: z.name, geometry: sent, style: z.style, // alanı sunucu geometriden hesaplar
       on_overlap: 'reject', allow_overlap_with: [...z.okOverlaps],
     };
     // meta yalnız biliniyorsa ya da biçim varsa gider: öteki alanları (içe aktarılan özellikler) ezmesin

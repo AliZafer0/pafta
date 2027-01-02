@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Pafta\Geo;
 
 /**
- * Çokgen geçerlilik denetimi: veritabanının yapamadığı (MariaDB'de ST_IsValid yok) iki şeyi denetler.
+ * Çokgen geçerlilik denetimi: veritabanının yapamadığı (MariaDB'de ST_IsValid yok) şeyleri denetler.
  *
  * - Bozuk halka: üçten az farklı nokta ya da sıfır alan (bütün noktalar aynı doğru üzerinde).
  * - Kesişme: bir kenarın başka bir kenarı kesmesi ya da üstüne binmesi. Aynı halkadaki komşu kenarlar
  *   ortak köşelerinde buluşur, bu kesişme sayılmaz. Farklı halkaların tek bir noktada değmesine izin verilir.
+ * - Konum: delik dış halkanın içinde, delikler birbirinin dışında; MultiPolygon'da çokgenler üst üste binmez.
  *
  * Kenarlar düzgün bir ızgaraya dağıtılır, yalnız aynı gözdeki kenar çiftleri karşılaştırılır;
  * 10 000 noktalık bir geometri böylece milisaniyeler içinde denetlenir.
@@ -50,7 +51,106 @@ final class Validity
             }
         }
 
-        return self::crossing($segments);
+        return self::crossing($segments) ?? self::nesting($polygons);
+    }
+
+    /**
+     * Kesişme yoksa halkalar ya iç içe ya da ayrıktır; konumları denetlenir (OGC basit özellikler):
+     * - her delik kendi dış halkasının içinde olmalı,
+     * - delikler birbirinin içinde olmamalı,
+     * - MultiPolygon'da bir çokgen ötekinin dolu kısmında olmamalı (gölün içindeki ada geçerli).
+     * Alan hesabı (Geo\Area) buna dayanır: dışarıdaki delik ya da üst üste binen çokgen alanı bozar.
+     *
+     * @param list<list<list<array<int, float|int>>>> $polygons
+     */
+    private static function nesting(array $polygons): ?string
+    {
+        $many = count($polygons) > 1;
+        foreach ($polygons as $p => $rings) {
+            $shell = self::dedupe($rings[0]);
+            $prefix = $many ? sprintf('%d. çokgenin ', $p + 1) : '';
+            for ($h = 1, $n = count($rings); $h < $n; $h++) {
+                $hole = self::dedupe($rings[$h]);
+                if (self::ringInside($hole, $shell) !== true) {
+                    return sprintf('%s%d. deliği dış halkanın içinde değil', $prefix, $h);
+                }
+                for ($k = 1; $k < $h; $k++) {
+                    $other = self::dedupe($rings[$k]);
+                    if (self::ringInside($hole, $other) === true || self::ringInside($other, $hole) === true) {
+                        return sprintf('%s%d. ve %d. delikleri iç içe', $prefix, $k, $h);
+                    }
+                }
+            }
+        }
+        if ($many) {
+            foreach ($polygons as $a => $ra) {
+                foreach ($polygons as $b => $rb) {
+                    if ($a === $b) {
+                        continue;
+                    }
+                    $shellB = self::dedupe($rb[0]);
+                    if (self::ringInside($shellB, self::dedupe($ra[0])) !== true) {
+                        continue;
+                    }
+                    // B, A'nın dış halkasının içinde: ancak A'nın bir deliğinin içindeyse geçerli (ada)
+                    $inHole = false;
+                    for ($h = 1, $n = count($ra); $h < $n && !$inHole; $h++) {
+                        $inHole = self::ringInside($shellB, self::dedupe($ra[$h])) === true;
+                    }
+                    if (!$inHole) {
+                        return sprintf('%d. çokgen %d. çokgenin içinde (üst üste binen çokgenler)', $b + 1, $a + 1);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * $ring'in $outer içinde olup olmadığı. Kesişme olmadığı bilindiğinden sınırda olmayan ilk köşe yeter.
+     * true: içinde, false: dışında, null: bütün köşeler sınırda (karar verilemez; geçersiz sayılır).
+     *
+     * @param list<array<int, float|int>> $ring
+     * @param list<array<int, float|int>> $outer
+     */
+    private static function ringInside(array $ring, array $outer): ?bool
+    {
+        foreach ($ring as $pt) {
+            $r = self::pointInRing((float) $pt[0], (float) $pt[1], $outer);
+            if ($r !== null) {
+                return $r;
+            }
+        }
+        // bütün köşeler sınırda: bir kenarın orta noktasıyla dene
+        for ($i = 0, $n = count($ring) - 1; $i < $n; $i++) {
+            $r = self::pointInRing(((float) $ring[$i][0] + (float) $ring[$i + 1][0]) / 2, ((float) $ring[$i][1] + (float) $ring[$i + 1][1]) / 2, $outer);
+            if ($r !== null) {
+                return $r;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Işın atma. true: içeride, false: dışarıda, null: sınırın üzerinde.
+     *
+     * @param list<array<int, float|int>> $ring kapalı halka
+     */
+    private static function pointInRing(float $x, float $y, array $ring): ?bool
+    {
+        $inside = false;
+        for ($i = 0, $n = count($ring) - 1; $i < $n; $i++) {
+            [$x1, $y1] = [(float) $ring[$i][0], (float) $ring[$i][1]];
+            [$x2, $y2] = [(float) $ring[$i + 1][0], (float) $ring[$i + 1][1]];
+            if (self::orient($x1, $y1, $x2, $y2, $x, $y) == 0.0
+                && $x >= min($x1, $x2) && $x <= max($x1, $x2) && $y >= min($y1, $y2) && $y <= max($y1, $y2)) {
+                return null;
+            }
+            if (($y1 > $y) !== ($y2 > $y) && $x < $x1 + ($y - $y1) * ($x2 - $x1) / ($y2 - $y1)) {
+                $inside = !$inside;
+            }
+        }
+        return $inside;
     }
 
     /**
