@@ -12,8 +12,13 @@ namespace Pafta\Geo;
  */
 final class Area
 {
-    /** WGS 84 büyük yarı ekseni (Turf.js ile aynı). */
-    public const RADIUS = 6378137.0;
+    /**
+     * Ortalama Dünya yarıçapı (IUGG R1), Turf.js 7 `earthRadius` ile aynı. Turf 6 ve öncesi WGS 84 büyük yarı eksenini
+     * (6 378 137 m) kullanıyordu; bu, alanı ~%0,22 büyük verir. Arayüz Turf 7.1 kullandığından sunucu da bunu kullanır:
+     * çizilen ve içe aktarılan bölgenin alanı aynı hesaptan gelir. Elipsoit üzerindeki gerçek alana da ortalama
+     * yarıçap daha yakındır (Türkiye enlemlerinde elipsoide göre en çok ~%0,15 fark, bkz. docs/ALAN-HESABI.md).
+     */
+    public const RADIUS = 6371008.8;
 
     /**
      * Polygon ya da MultiPolygon geometrisinin alanı. Dış halkadan delikler düşülür.

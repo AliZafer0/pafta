@@ -25,8 +25,8 @@ final class AreaTest extends TestCase
     public function testOneDegreeSquareAtEquator(): void
     {
         $g = ['type' => 'Polygon', 'coordinates' => [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]];
-        // Turf.js: 12 391 399 902.071 m²
-        self::assertEqualsWithDelta(12_391_399_902.07, Area::of($g), 10.0);
+        // Turf.js 7.1 area(): 12 363 718 145.180 m² (Turf 6'daki 12 391 399 902 m² eski yarıçapla)
+        self::assertEqualsWithDelta(12_363_718_145.18, Area::of($g), 1.0);
     }
 
     public function testHolesAreSubtractedAndOrientationIgnored(): void

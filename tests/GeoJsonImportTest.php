@@ -39,7 +39,7 @@ final class GeoJsonImportTest extends TestCase
         self::assertSame('["deniz","liman"]', $v['tags_json']);
         self::assertSame('{"fill":"#aabbcc","weight":3}', $v['style_json']);
         self::assertSame('{"kaynak_id":"p-1","kaynak":"tapu"}', $v['meta_json']);
-        self::assertEqualsWithDelta(495_453, $v['area_m2'], 50, 'dosyadaki area_m2 (1) yok sayılır, alan sunucuda hesaplanır');
+        self::assertEqualsWithDelta(494_346, $v['area_m2'], 50, 'dosyadaki area_m2 (1) yok sayılır, alan sunucuda hesaplanır');
     }
 
     public function testRoundTripsPaftaExport(): void
