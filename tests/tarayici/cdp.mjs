@@ -22,12 +22,13 @@ function tarayiciBul() {
   throw new Error('Chromium bulunamadı: CHROME_BIN ortam değişkenini ver.');
 }
 
-export async function tarayiciAc() {
+/** @param {{ ekArg?: string[] }} [secenek] ekArg: ek Chromium bayrakları (ör. WebGL'i kapatmak için --disable-3d-apis) */
+export async function tarayiciAc({ ekArg = [] } = {}) {
   const profil = mkdtempSync(join(tmpdir(), 'cdp-'));
   const arg = [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check',
     '--disable-gpu', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--mute-audio',
-    '--disable-dev-shm-usage', 'about:blank',
+    '--disable-dev-shm-usage', ...ekArg, 'about:blank',
   ];
   if (process.env.CHROME_NO_SANDBOX === '1') arg.unshift('--no-sandbox');
   const surec = spawn(tarayiciBul(), arg, { stdio: 'ignore' });
@@ -207,6 +208,11 @@ export function calistirici({ sonra } = {}) {
       } catch (e) {
         sonuclar.push({ ad, ok: false, hata: String(e?.stack || e) });
         console.log(`✖ ${ad}\n    ${String(e?.message || e).split('\n').join('\n    ')}`);
+        // GitHub Actions: iş günlüğü oturumsuz okunamaz, ek açıklamalar okunur
+        if (process.env.GITHUB_ACTIONS) {
+          const kac = (s) => String(s).slice(0, 3000).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+          console.log(`::error title=${kac(ad).replace(/[:,]/g, ' ')}::${kac(e?.message || e)}`);
+        }
       }
     },
     ozet() {

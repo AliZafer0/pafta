@@ -65,7 +65,10 @@ jobs:
           PAFTA_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=pafta;charset=utf8mb4
           PAFTA_TEST_USER: root
           PAFTA_TEST_PASS: root
-        run: vendor/bin/phpunit tests/Integration
+        run: vendor/bin/phpunit tests/Integration --log-junit build/junit.xml
+      - name: Başarısız testleri uyarı olarak yaz
+        if: failure()
+        run: php .github/junit-ozet.php build/junit.xml
 
   tarayici:
     name: gerçek tarayıcı (Chromium)
