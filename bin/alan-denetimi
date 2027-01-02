@@ -1,0 +1,105 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Geçmiş kayıtların alan ve geçerlilik denetimi. SALT OKUNUR: veritabanına hiçbir şey yazmaz.
+ *
+ *   php bin/alan-denetimi                     özet ve tutarsız kayıtlar (metin)
+ *   php bin/alan-denetimi --json              bütün kayıtlar, JSON
+ *   php bin/alan-denetimi --duzeltme-sql      düzeltme önerisi: UPDATE cümleleri (çalıştırılmaz, yalnız yazdırılır)
+ *   php bin/alan-denetimi --esik 0.01         göreli fark eşiği (öntanımlı 0.0001 = %0,01)
+ *
+ * 2027-01'den önce tekil ekleme ve güncellemede `area_m2` istemciden geliyordu (Turf.js), içe aktarmada sunucuda
+ * eski yarıçapla (6 378 137 m) hesaplanıyordu; geometri geçerliliği yalnız içe aktarmada denetleniyordu. Bu betik her
+ * kaydın alanını bugünkü kuralla (Geo\Area, 6 371 008,8 m) yeniden hesaplar ve Geo\Validity'den geçirir.
+ *
+ * Bağlantı .env / ortamdaki DB_* ayarlarından. Oturum READ ONLY açılır; betik yanlışlıkla yazmaya kalkarsa
+ * veritabanı reddeder. Düzeltme SQL'i önce bir kopya/test veritabanında denenmelidir.
+ */
+
+use Pafta\Config;
+use Pafta\Database;
+use Pafta\Geo\Area;
+use Pafta\Geo\Validity;
+use Pafta\Zones\ZoneInput;
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+require dirname(__DIR__) . '/vendor/autoload.php';
+Config::load(dirname(__DIR__));
+
+$args = array_slice($argv, 1);
+$json = in_array('--json', $args, true);
+$sql = in_array('--duzeltme-sql', $args, true);
+$esik = 0.0001;
+if (($i = array_search('--esik', $args, true)) !== false) {
+    $esik = max(0.0, (float) ($args[$i + 1] ?? $esik));
+}
+
+$pdo = Database::connection();
+$pdo->exec('SET SESSION TRANSACTION READ ONLY');
+$pdo->beginTransaction();
+
+$satirlar = [];
+$ozet = ['kayit' => 0, 'alan_yok' => 0, 'alan_farkli' => 0, 'gecersiz' => 0, 'kayitli_toplam' => 0.0, 'hesaplanan_toplam' => 0.0, 'eski_yaricap_izi' => 0];
+$q = $pdo->query('SELECT id, name, geometry_json, area_m2, created_at, updated_at FROM zones ORDER BY id');
+while ($r = $q->fetch(PDO::FETCH_ASSOC)) {
+    $ozet['kayit']++;
+    $g = json_decode((string) $r['geometry_json'], true);
+    $hata = is_array($g) ? (ZoneInput::geometryError($g) ?? Validity::error($g)) : 'geometri okunamadı';
+    $hesap = $hata === null || is_array($g) && ZoneInput::geometryError($g) === null ? round(Area::of($g), 2) : null;
+    $kayitli = $r['area_m2'] === null ? null : (float) $r['area_m2'];
+    $fark = $kayitli !== null && $hesap !== null ? $kayitli - $hesap : null;
+    $goreli = $fark !== null && $hesap > 0 ? $fark / $hesap : null;
+    // eski yarıçapla (6 378 137) hesaplanmış kayıt: oran (6378137/6371008.8)^2 ≈ 1.002239
+    $eski = $goreli !== null && abs($goreli - ((6378137 / 6371008.8) ** 2 - 1)) < 0.00002;
+    $durum = [];
+    if ($hata !== null) {
+        $durum[] = 'geçersiz geometri: ' . $hata;
+        $ozet['gecersiz']++;
+    }
+    if ($kayitli === null) {
+        $durum[] = 'alan yok';
+        $ozet['alan_yok']++;
+    } elseif ($goreli !== null && abs($goreli) > $esik && abs($fark) >= 0.01) {
+        $durum[] = $eski ? 'eski yarıçapla hesaplanmış (%0,22 büyük)' : sprintf('alan farklı (%+.4f%%)', $goreli * 100);
+        $ozet['alan_farkli']++;
+        $ozet['eski_yaricap_izi'] += $eski ? 1 : 0;
+    }
+    $ozet['kayitli_toplam'] += $kayitli ?? 0.0;
+    $ozet['hesaplanan_toplam'] += $hesap ?? 0.0;
+    $satirlar[] = ['id' => (int) $r['id'], 'ad' => $r['name'], 'kayitli_m2' => $kayitli, 'hesaplanan_m2' => $hesap, 'fark_m2' => $fark === null ? null : round($fark, 2), 'goreli' => $goreli, 'durum' => $durum, 'olusturma' => $r['created_at'], 'guncelleme' => $r['updated_at']];
+}
+$pdo->rollBack();
+
+if ($json) {
+    echo json_encode(['ozet' => $ozet, 'esik' => $esik, 'kayitlar' => $satirlar], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION), "\n";
+    exit(0);
+}
+if ($sql) {
+    echo "-- Pafta alan düzeltmesi önerisi (bin/alan-denetimi, " . gmdate('Y-m-d\TH:i:s\Z') . ")\n";
+    echo "-- ÖNCE YEDEK AL ve bir kopya veritabanında dene. Geçersiz geometriler burada düzeltilmez; listede ayrıca bildirilir.\n";
+    echo "START TRANSACTION;\n";
+    foreach ($satirlar as $s) {
+        $gecersiz = array_filter($s['durum'], static fn ($d) => str_starts_with($d, 'geçersiz'));
+        if ($s['hesaplanan_m2'] !== null && $s['durum'] !== [] && $gecersiz === []) {
+            // updated_at değişmesin: alan düzeltmesi içerik değişikliği değil
+            printf("UPDATE zones SET area_m2 = %.2F, updated_at = updated_at WHERE id = %d;\n", $s['hesaplanan_m2'], $s['id']);
+        }
+        foreach ($gecersiz as $d) {
+            printf("-- id %d (%s): %s — elle incelenmeli\n", $s['id'], str_replace(["\n", "\r"], ' ', (string) $s['ad']), $d);
+        }
+    }
+    echo "COMMIT;\n";
+    exit(0);
+}
+printf("Kayıt: %d · alanı farklı: %d (eski yarıçap izi: %d) · alanı yok: %d · geometrisi geçersiz: %d\n", $ozet['kayit'], $ozet['alan_farkli'], $ozet['eski_yaricap_izi'], $ozet['alan_yok'], $ozet['gecersiz']);
+printf("Toplam alan: kayıtlı %.2F m², hesaplanan %.2F m², fark %+.2F m²\n", $ozet['kayitli_toplam'], $ozet['hesaplanan_toplam'], $ozet['kayitli_toplam'] - $ozet['hesaplanan_toplam']);
+foreach ($satirlar as $s) {
+    if ($s['durum'] !== []) {
+        printf("  #%d %s: kayıtlı %s, hesaplanan %s — %s\n", $s['id'], $s['ad'], $s['kayitli_m2'] === null ? '–' : number_format($s['kayitli_m2'], 2, ',', '.'), $s['hesaplanan_m2'] === null ? '–' : number_format($s['hesaplanan_m2'], 2, ',', '.'), implode('; ', $s['durum']));
+    }
+}
