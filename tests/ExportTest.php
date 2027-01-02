@@ -139,10 +139,10 @@ final class ExportTest extends TestCase
         self::assertSame('7', $r['kimlik']);
         self::assertSame('Liman <&> "rıhtım"', $r['ad']);
         self::assertSame('deniz, liman', $r['etiketler']);
-        self::assertSame('495453.31', $r['alan_m2']);
-        self::assertSame('495.4533', $r['alan_donum']);
-        self::assertSame('49.5453', $r['alan_hektar']);
-        self::assertSame('0.495453', $r['alan_km2']);
+        self::assertSame('449854.43', $r['alan_m2'], 'kayıttaki area_m2 (495453.31) değil, geometriden');
+        self::assertSame('449.8544', $r['alan_donum']);
+        self::assertSame('44.9854', $r['alan_hektar']);
+        self::assertSame('0.449854', $r['alan_km2']);
         self::assertSame('1', $r['parca']);
         self::assertSame('1', $r['delik']);
         self::assertSame('36.9035', $r['merkez_enlem']);
@@ -157,14 +157,31 @@ final class ExportTest extends TestCase
         self::assertSame('', $r2['merkez_enlem'], 'merkez yoksa boş');
     }
 
+    public function testRaporAlaniKayittakiDegeredegilGeometriyeDayanir(): void
+    {
+        // 2027-01 öncesi kayıtlarda area_m2 istemciden gelmiş olabilir; CSV, GeoJSON ve KML geometriden hesaplar.
+        $zones = self::zones();
+        $zones[0]['area_m2'] = 1.0;
+        $zones[1]['area_m2'] = null;
+        $beklenen = [round(\Pafta\Geo\Area::of($zones[0]['geometry']), 2), round(\Pafta\Geo\Area::of($zones[1]['geometry']), 2)];
+        self::assertSame($beklenen, [Export::area($zones[0]), Export::area($zones[1])]);
+        $rows = self::readCsv(Export::csv($zones), ',');
+        self::assertSame((string) $beklenen[0], $rows[1][array_search('alan_m2', Export::CSV_COLUMNS, true)]);
+        $geo = Export::geojson($zones);
+        self::assertSame($beklenen, array_map(static fn ($f) => $f['properties']['area_m2'], $geo['features']));
+        $kml = Export::kml($zones, 'x');
+        self::assertStringContainsString('<Data name="area_m2"><value>' . $beklenen[0] . '</value>', $kml);
+        self::assertStringNotContainsString('<value>1</value>', $kml);
+    }
+
     public function testCsvExcelBicimi(): void
     {
         $csv = Export::csv(self::zones(), true);
         self::assertStringStartsWith("\u{FEFF}kimlik;ad;", $csv);
         $rows = self::readCsv(substr($csv, 3), ';');
         $r = array_combine(Export::CSV_COLUMNS, $rows[1]);
-        self::assertSame('495453,31', $r['alan_m2']);
-        self::assertSame('49,5453', $r['alan_hektar']);
+        self::assertSame('449854,43', $r['alan_m2']);
+        self::assertSame('44,9854', $r['alan_hektar']);
         self::assertSame('deniz, liman', $r['etiketler'], 'virgüllü metin ayraç değil');
     }
 
@@ -182,9 +199,9 @@ final class ExportTest extends TestCase
 
     public function testCevreHaversine(): void
     {
-        // Ekvatorda 1° boylam = 2πR/360 ≈ 111 319,49 m (R = 6 378 137)
-        self::assertEqualsWithDelta(111319.49, Length::between([0, 0], [1, 0]), 0.01);
+        // Ekvatorda 1° boylam = 2πR/360 ≈ 111 195,08 m (R = 6 371 008,8; Turf 7 length() ile aynı)
+        self::assertEqualsWithDelta(111195.08, Length::between([0, 0], [1, 0]), 0.01);
         $kare = ['type' => 'Polygon', 'coordinates' => [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]];
-        self::assertEqualsWithDelta(4 * 111319.49, Length::perimeter($kare), 400, 'kuzey kenarı biraz kısa');
+        self::assertEqualsWithDelta(4 * 111195.08, Length::perimeter($kare), 400, 'kuzey kenarı biraz kısa');
     }
 }

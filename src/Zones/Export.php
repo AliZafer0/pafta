@@ -50,7 +50,7 @@ final class Export
                 'stroke' => $s['stroke'],
                 'stroke-width' => $s['weight'],
                 'stroke-opacity' => $s['opacity'],
-                'area_m2' => $z['area_m2'],
+                'area_m2' => self::area($z),
             ];
             foreach (($z['meta'] ?? null) ?: [] as $k => $v) {
                 if (!in_array((string) $k, self::RESERVED, true) && !array_key_exists((string) $k, $props)) {
@@ -88,9 +88,7 @@ final class Export
                     $data[(string) $k] = is_scalar($v) || $v === null ? (string) $v : json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 }
             }
-            if ($z['area_m2'] !== null) {
-                $data['area_m2'] = self::num((float) $z['area_m2']);
-            }
+            $data['area_m2'] = self::num(self::area($z));
             if ($data !== []) {
                 $out[] = '    <ExtendedData>';
                 foreach ($data as $k => $v) {
@@ -129,11 +127,22 @@ final class Export
     ];
 
     /**
+     * Raporlarda kullanılan alan (m²): her zaman geometriden, sunucuda. Kayıttaki `area_m2` 2027-01 öncesi istemciden
+     * gelmiş olabilir; rapor ona güvenmez. Böylece CSV satırları, toplam başlığı ve GeoJSON/KML çıktısı aynı değeri verir.
+     *
+     * @param array<string, mixed> $z geometry alanı çözülmüş bölge
+     */
+    public static function area(array $z): float
+    {
+        return round(Area::of($z['geometry']), 2);
+    }
+
+    /**
      * Bölgelerin alan raporu (CSV). Her satır bir bölge; son satır yazılmaz, toplam başlıkta döner.
      *
      * - Standart (RFC 4180): virgül ayraç, nokta ondalık, UTF-8, CRLF satır sonu.
      * - `$excel`: Türkçe Excel'in doğrudan açtığı biçim: noktalı virgül ayraç, virgül ondalık, UTF-8 BOM.
-     * - Dönüm 1000 m² (Türkiye'deki yeni dönüm / dekar). Alan kayıttaki `area_m2`'dir; yoksa geometriden hesaplanır.
+     * - Dönüm 1000 m² (Türkiye'deki yeni dönüm / dekar). Alan geometriden hesaplanır (Export::area).
      * - Hücre `=`, `+`, `-`, `@`, sekme ya da satır başıyla başlıyorsa başına `'` konur: elektronik tablo
      *   adı formül sanıp çalıştırmasın (CSV enjeksiyonu). Yalnız metin sütunlarında; sayılar dokunulmaz.
      *
@@ -147,7 +156,7 @@ final class Export
             $g = $z['geometry'];
             $polygons = $g['type'] === 'MultiPolygon' ? $g['coordinates'] : [$g['coordinates']];
             $holes = array_sum(array_map(static fn ($rings) => max(0, count($rings) - 1), $polygons));
-            $area = isset($z['area_m2']) ? (float) $z['area_m2'] : Area::of($g);
+            $area = self::area($z);
             $c = $z['centroid']['coordinates'] ?? null;
             $num = static fn (?float $v, int $d) => $v === null ? '' : ($excel ? str_replace('.', ',', self::num($v, $d)) : self::num($v, $d));
             $lines[] = self::csvLine([

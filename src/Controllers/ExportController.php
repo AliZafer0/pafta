@@ -106,7 +106,7 @@ final class ExportController
         }
         if ($format === 'csv') {
             $excel = ($_GET['excel'] ?? '') === '1';
-            $total = array_sum(array_map(static fn ($z) => (float) ($z['area_m2'] ?? 0), $zones));
+            $total = array_sum(array_map(static fn ($z) => Export::area($z), $zones));
             header('X-Pafta-Total-Area-M2: ' . round($total, 2));
             header('Content-Type: text/csv; charset=utf-8' . ($excel ? '' : '; header=present'));
             header(sprintf('Content-Disposition: attachment; filename="%s"', Export::filename($base . '-alan-raporu', 'csv')));
