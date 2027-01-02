@@ -58,7 +58,8 @@ jobs:
           DB_DSN: mysql:host=127.0.0.1;port=3306;dbname=pafta;charset=utf8mb4
           DB_USER: root
           DB_PASS: root
-        run: php bin/alan-denetimi | tee /dev/stderr | grep -q 'alanı farklı: 0 (eski yarıçap izi: 0) · alanı yok: 0 · geometrisi geçersiz: 0'
+        run: |
+          php bin/alan-denetimi | tee /dev/stderr | grep -q 'alanı farklı: 0 (eski yarıçap izi: 0) · alanı yok: 0 · geometrisi geçersiz: 0'
       - name: Veritabanlı uçtan uca testler
         env:
           PAFTA_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=pafta;charset=utf8mb4
