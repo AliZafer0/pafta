@@ -56,7 +56,13 @@ export async function tarayiciAc({ ekArg = [] } = {}) {
     async kapat() {
       surec.kill('SIGTERM');
       await new Promise((r) => (surec.exitCode !== null ? r() : surec.once('exit', r)));
-      rmSync(profil, { recursive: true, force: true });
+      // Chrome'un yardımcı süreçleri (crashpad vb.) ana süreçten sonra da profile kısa süre yazabilir:
+      // silme birkaç kez denenir, yine olmazsa geçici klasör kalır ama test sonucu bozulmaz
+      try {
+        rmSync(profil, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (e) {
+        console.warn(`geçici profil silinemedi (${profil}): ${e.code || e}`);
+      }
     },
   };
 }
