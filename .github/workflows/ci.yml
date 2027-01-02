@@ -2,20 +2,23 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, arayuz-2027]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: birim testleri (PHP ${{ matrix.php }})
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         php: ['8.2', '8.3', '8.4']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -26,7 +29,8 @@ jobs:
       - run: composer test
 
   schema:
-    runs-on: ubuntu-latest
+    name: şema ve veritabanlı testler (MariaDB 10.11)
+    runs-on: ubuntu-24.04
     services:
       mariadb:
         image: mariadb:10.11
@@ -36,7 +40,7 @@ jobs:
         ports: ['3306:3306']
         options: --health-cmd="healthcheck.sh --connect" --health-interval=5s --health-retries=10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Şema iki kez yüklenebilmeli, örnek veri tetikleyicilerden geçmeli
         run: |
           mysql -h 127.0.0.1 -uroot -proot pafta < database/schema.sql
@@ -49,9 +53,60 @@ jobs:
           extensions: pdo_mysql
           coverage: none
       - run: composer install --no-interaction --no-progress
+      - name: Örnek verinin alanı geometriyle tutarlı (bin/alan-denetimi, salt okunur)
+        env:
+          DB_DSN: mysql:host=127.0.0.1;port=3306;dbname=pafta;charset=utf8mb4
+          DB_USER: root
+          DB_PASS: root
+        run: php bin/alan-denetimi | tee /dev/stderr | grep -q 'alanı farklı: 0 (eski yarıçap izi: 0) · alanı yok: 0 · geometrisi geçersiz: 0'
       - name: Veritabanlı uçtan uca testler
         env:
           PAFTA_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=pafta;charset=utf8mb4
           PAFTA_TEST_USER: root
           PAFTA_TEST_PASS: root
         run: vendor/bin/phpunit tests/Integration
+
+  tarayici:
+    name: gerçek tarayıcı (Chromium)
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: pafta
+        ports: ['3306:3306']
+        options: --health-cmd="healthcheck.sh --connect" --health-interval=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v5
+      - run: mysql -h 127.0.0.1 -uroot -proot pafta < database/schema.sql
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Chrome ve axe-core
+        run: |
+          google-chrome --version
+          mkdir -p "$RUNNER_TEMP/axe" && cd "$RUNNER_TEMP/axe"
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          echo "AXE_JS=$RUNNER_TEMP/axe/package/axe.min.js" >> "$GITHUB_ENV"
+      - name: Açılış, alan doğruluğu, çizim, D1, klavye
+        env:
+          CHROME_BIN: google-chrome
+          PAFTA_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=pafta;charset=utf8mb4
+          PAFTA_TEST_USER: root
+          PAFTA_TEST_PASS: root
+          EKRAN_DIZINI: ${{ runner.temp }}/ekran
+        run: node tests/tarayici/calistir.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ekran-goruntuleri
+          path: ${{ runner.temp }}/ekran
+          if-no-files-found: ignore
