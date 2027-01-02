@@ -156,6 +156,7 @@ a { color: var(--parsel); }
 .harita[data-altlik='topo'] .leaflet-tile-pane { filter: grayscale(0.3) contrast(1.03); }
 .harita[data-altlik='uydu'] .leaflet-tile-pane { filter: none; }
 .leaflet-control-attribution { font-size: 11px; background: rgba(247, 248, 244, 0.85) !important; }
+.leaflet-control-attribution a { color: var(--murekkep); text-decoration: underline; } /* Leaflet mavisi (#0078a8) açık zeminde 4.5:1 altında */
 .leaflet-control-zoom a { color: var(--murekkep) !important; }
 .leaflet-bar { border: 1px solid var(--cizgi-koyu) !important; box-shadow: none !important; border-radius: 4px !important; }
 .leaflet-control-scale-line { border-color: var(--murekkep); background: rgba(247, 248, 244, 0.85); font: 500 11px var(--dar); }
