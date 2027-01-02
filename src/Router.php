@@ -90,6 +90,14 @@ final class Router
             return;
         }
 
+        // D1: sorgu parametreleri düz metin olmalı. `?q[]=x` dizi olarak gelir ve (string) dönüşümüyle "Array"
+        // aramasına dönüşürdü; geçersiz UTF-8 de preg_* işlevlerinde null üretir. İşleyiciye hiç ulaşmaz.
+        $bad = self::badQueryParameter($_GET);
+        if ($bad !== null) {
+            $api ? Json::error(400, 'invalid_parameter', "$bad: düz ve geçerli UTF-8 metin olmalı") : $this->plain(400);
+            return;
+        }
+
         try {
             $handler = $match['handler'];
             if (is_array($handler)) {
@@ -111,8 +119,25 @@ final class Router
         header('Content-Type: text/plain; charset=utf-8');
         echo match ($status) {
             404 => '404 · Sayfa bulunamadı',
+            400 => '400 · Geçersiz istek',
             405 => '405 · Yönteme izin verilmiyor',
             default => '500 · Sunucu hatası',
         };
+    }
+
+    /**
+     * Dizi, geçersiz UTF-8 ya da denetim karakteri (sekme ve satır sonu hariç) içeren ilk sorgu parametresinin adı.
+     *
+     * @param array<array-key, mixed> $query
+     */
+    public static function badQueryParameter(array $query): ?string
+    {
+        foreach ($query as $key => $value) {
+            $name = preg_match('//u', (string) $key) ? mb_substr((string) $key, 0, 40) : '?';
+            if (!is_string($value) || !preg_match('//u', $value) || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value)) {
+                return $name;
+            }
+        }
+        return null;
     }
 }
