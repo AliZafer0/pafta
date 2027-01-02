@@ -192,8 +192,20 @@ async function sayfaAc(port, { genislik = 1280, yukseklik = 800, mobil = false, 
 
 // ---------- Küçük test çalıştırıcı ----------
 
+const ghKac = (s) => String(s).slice(0, 3000).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+
 export function calistirici({ sonra } = {}) {
   const sonuclar = [];
+  // Testin dışında çöken süreç de (yakalanmamış hata) Actions ek açıklamasında görünsün
+  if (process.env.GITHUB_ACTIONS) {
+    for (const olay of ['uncaughtException', 'unhandledRejection']) {
+      process.on(olay, (e) => {
+        const son = sonuclar.at(-1);
+        console.log(`::error title=${olay} (son test ${ghKac(son?.ad ?? '-').replace(/[:,]/g, ' ')})::${ghKac(e?.stack || e)}`);
+        process.exit(1);
+      });
+    }
+  }
   return {
     async dene(ad, f) {
       const t0 = Date.now();
@@ -210,14 +222,14 @@ export function calistirici({ sonra } = {}) {
         console.log(`✖ ${ad}\n    ${String(e?.message || e).split('\n').join('\n    ')}`);
         // GitHub Actions: iş günlüğü oturumsuz okunamaz, ek açıklamalar okunur
         if (process.env.GITHUB_ACTIONS) {
-          const kac = (s) => String(s).slice(0, 3000).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-          console.log(`::error title=${kac(ad).replace(/[:,]/g, ' ')}::${kac(e?.message || e)}`);
+          console.log(`::error title=${ghKac(ad).replace(/[:,]/g, ' ')}::${ghKac(e?.message || e)}`);
         }
       }
     },
     ozet() {
       const k = sonuclar.filter((s) => !s.ok).length;
       console.log(`\n${sonuclar.length - k}/${sonuclar.length} gerçek tarayıcı testi geçti.`);
+      if (process.env.GITHUB_ACTIONS) console.log(`::notice title=Tarayıcı testleri::${sonuclar.length - k}/${sonuclar.length} geçti${k ? ghKac(`; başarısız: ${sonuclar.filter((s) => !s.ok).map((s) => s.ad).join(' | ')}`) : ''}`);
       return { sonuclar, basarisiz: k };
     },
   };
